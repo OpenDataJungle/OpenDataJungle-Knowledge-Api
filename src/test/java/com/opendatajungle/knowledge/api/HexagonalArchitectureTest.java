@@ -8,9 +8,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.RestController;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.onionArchitecture;
 
@@ -194,6 +197,7 @@ class HexagonalArchitectureTest {
                         "java..",
                         "com.fasterxml.jackson..",
                         "..shared..",
+                        "com.opendatajungle.commons.business.exception..",
                         "com.opendatajungle.commons.util.."
                 )
                 .because("Domain models must be purely business-oriented without technical dependencies");
@@ -246,6 +250,19 @@ class HexagonalArchitectureTest {
                 .should().dependOnClassesThat()
                 .resideInAnyPackage(COM_OPENDATAJUNGLE + ".api.business.repository..", COM_OPENDATAJUNGLE + ".api.infra.repository..")
                 .because("Controllers should go through business services");
+
+        rule.check(importedClasses);
+    }
+
+    @Test
+    @DisplayName("Every endpoint declares @PreAuthorize")
+    void endpointsShouldRequireAScope() {
+        ArchRule rule = methods()
+                .that().arePublic()
+                .and().areDeclaredInClassesThat().areAnnotatedWith(RestController.class)
+                .should().beAnnotatedWith(PreAuthorize.class)
+                .because("An endpoint without @PreAuthorize is open to any authenticated user. "
+                        + "This rule only requires the annotation to be present, not its scope to match the endpoint effect");
 
         rule.check(importedClasses);
     }

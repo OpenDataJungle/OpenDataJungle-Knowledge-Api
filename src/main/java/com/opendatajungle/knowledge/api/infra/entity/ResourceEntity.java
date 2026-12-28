@@ -1,7 +1,6 @@
 package com.opendatajungle.knowledge.api.infra.entity;
 
 import com.opendatajungle.knowledge.api.business.model.Resource;
-import com.opendatajungle.knowledge.api.business.model.ResourceGroupPermission;
 import com.opendatajungle.knowledge.api.business.model.ResourceStatus;
 import com.opendatajungle.commons.util.DateUtils;
 import jakarta.persistence.Column;
@@ -14,7 +13,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
-import jakarta.persistence.OneToMany;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
@@ -24,10 +22,6 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.Instant;
-import java.util.Collections;
-import java.util.HashSet;
-import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 
 @Getter
@@ -65,8 +59,8 @@ public class ResourceEntity {
     @Column(name = "size")
     private Long size;
 
-    @Column(name = "created_by")
-    private String createdBy;
+    @Column(name = "created_by_user_id", nullable = false, updatable = false, columnDefinition = "UUID")
+    private UUID createdByUserId;
 
     @Column(name = "folder_id", columnDefinition = "UUID")
     private UUID folderId;
@@ -74,9 +68,6 @@ public class ResourceEntity {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "folder_id", insertable = false, updatable = false)
     private FolderEntity folder;
-
-    @OneToMany(fetch = FetchType.LAZY, mappedBy = "resource")
-    private Set<ResourceGroupPermissionEntity> groupPermissions = new HashSet<>();
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -97,7 +88,7 @@ public class ResourceEntity {
         entity.sourceType = resource.getSourceType();
         entity.sourceName = resource.getSourceName();
         entity.size = resource.getSize();
-        entity.createdBy = resource.getCreatedBy();
+        entity.createdByUserId = resource.getCreatedByUserId();
         entity.folderId = resource.getFolderId();
         entity.createdAt = resource.getCreatedAt();
         entity.updatedAt = resource.getUpdatedAt();
@@ -128,11 +119,8 @@ public class ResourceEntity {
         resource.setSourceType(this.sourceType);
         resource.setSourceName(this.sourceName);
         resource.setSize(this.size);
-        resource.setCreatedBy(this.createdBy);
+        resource.setCreatedByUserId(this.createdByUserId);
         resource.setFolderId(this.folderId);
-        resource.setGroupPermissions(Optional.ofNullable(this.groupPermissions).orElse(Collections.emptySet()).stream()
-                .map(gp -> new ResourceGroupPermission(gp.getId().getGroupId(), gp.getPermissionId()))
-                .toList());
         resource.setCreatedAt(this.createdAt);
         resource.setUpdatedAt(this.updatedAt);
         return resource;

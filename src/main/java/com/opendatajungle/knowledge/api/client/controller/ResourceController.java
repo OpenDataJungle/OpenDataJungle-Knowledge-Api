@@ -6,13 +6,10 @@ import com.opendatajungle.knowledge.api.business.service.ResourceUseCase;
 import com.opendatajungle.knowledge.api.client.dto.CreateResourceRequest;
 import com.opendatajungle.knowledge.api.client.dto.RenameResourceRequest;
 import com.opendatajungle.knowledge.api.client.dto.ResourceContentResponse;
-import com.opendatajungle.knowledge.api.client.dto.ResourceGroupPermissionRequest;
 import com.opendatajungle.knowledge.api.client.dto.ResourceResponse;
 import com.opendatajungle.knowledge.api.client.service.ResourceCreationService;
 import com.opendatajungle.knowledge.api.infra.conf.security.SecurityExpressions;
-import com.opendatajungle.commons.util.CollectionUtils;
 import com.opendatajungle.commons.util.StringUtils;
-import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -65,11 +62,10 @@ public class ResourceController {
             @RequestPart("file") MultipartFile file,
             @RequestParam("name") String name,
             @RequestParam(value = "metadata", required = false) String metadata,
-            @RequestParam(value = "folder_id", required = false) UUID folderId,
-            @Valid @RequestPart(value = "group_permissions", required = false) List<ResourceGroupPermissionRequest> groupPermissions) throws IOException {
+            @RequestParam(value = "folder_id", required = false) UUID folderId) throws IOException {
         logger.info("Creating resource from file: {} with name: {}",
                 StringUtils.sanitizeForLog(file.getOriginalFilename()), StringUtils.sanitizeForLog(name));
-        CreateResourceRequest request = new CreateResourceRequest(name, null, null, "file", metadata, folderId, CollectionUtils.emptyIfNull(groupPermissions));
+        CreateResourceRequest request = new CreateResourceRequest(name, null, null, "file", metadata, folderId);
         return new ResourceResponse(resourceCreationService.createFileResource(request, file));
     }
 

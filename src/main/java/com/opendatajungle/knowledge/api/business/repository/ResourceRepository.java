@@ -29,6 +29,4 @@ public interface ResourceRepository {
     void updateStatus(Resource resource);
 
     void updateName(UUID id, String newName);
-
-    boolean hasCurrentUserWriteAccess(UUID resourceId);
 }

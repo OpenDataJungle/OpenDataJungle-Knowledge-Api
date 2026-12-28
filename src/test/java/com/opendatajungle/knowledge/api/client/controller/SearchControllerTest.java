@@ -4,6 +4,7 @@ import com.opendatajungle.knowledge.api.business.model.PartialResource;
 import com.opendatajungle.knowledge.api.business.service.impl.VectorizedResourceService;
 import com.opendatajungle.knowledge.api.client.dto.SearchRequest;
 import com.opendatajungle.knowledge.api.client.dto.SearchResponse;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -27,6 +28,7 @@ class SearchControllerTest {
     private SearchController controller;
 
     @Test
+    @DisplayName("searchSemantic : Search delegates and maps results")
     void searchSemantic_shouldDelegateToService_andMapResults() {
         // Given
         List<UUID> resourceIds = List.of(UUID.randomUUID());
@@ -34,7 +36,7 @@ class SearchControllerTest {
         PartialResource partialResource = new PartialResource();
         partialResource.setResourceId(UUID.randomUUID());
         partialResource.setContent("opendatajungle is a search platform");
-        when(vectorizedResourceService.searchSimilar("what is opendatajungle", 5, 0.7, resourceIds))
+        when(vectorizedResourceService.currentUserSearchSimilar("what is opendatajungle", 5, 0.7, resourceIds))
                 .thenReturn(List.of(partialResource));
 
         // When
@@ -44,14 +46,15 @@ class SearchControllerTest {
         assertThat(responses).hasSize(1);
         assertThat(responses.getFirst().resourceId()).isEqualTo(partialResource.getResourceId());
         assertThat(responses.getFirst().content()).isEqualTo(partialResource.getContent());
-        verify(vectorizedResourceService).searchSimilar("what is opendatajungle", 5, 0.7, resourceIds);
+        verify(vectorizedResourceService).currentUserSearchSimilar("what is opendatajungle", 5, 0.7, resourceIds);
     }
 
     @Test
+    @DisplayName("searchSemantic : No match yields an empty response")
     void searchSemantic_shouldReturnEmptyList_whenNoMatches() {
         // Given
         SearchRequest request = new SearchRequest("no matches expected", 5, 0.7, null);
-        when(vectorizedResourceService.searchSimilar("no matches expected", 5, 0.7, null))
+        when(vectorizedResourceService.currentUserSearchSimilar("no matches expected", 5, 0.7, null))
                 .thenReturn(List.of());
 
         // When

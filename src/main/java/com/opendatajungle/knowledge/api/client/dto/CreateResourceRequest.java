@@ -1,10 +1,7 @@
 package com.opendatajungle.knowledge.api.client.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.opendatajungle.commons.util.CollectionUtils;
-import jakarta.validation.Valid;
 
-import java.util.List;
 import java.util.UUID;
 
 public record CreateResourceRequest(
@@ -24,14 +21,6 @@ public record CreateResourceRequest(
         String metadata,
 
         @JsonProperty("folder_id")
-        UUID folderId,
-
-        @Valid
-        @JsonProperty("group_permissions")
-        List<ResourceGroupPermissionRequest> groupPermissions
+        UUID folderId
 ) {
-
-    public List<ResourceGroupPermissionRequest> groupPermissions() {
-        return CollectionUtils.emptyIfNull(groupPermissions);
-    }
 }

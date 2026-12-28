@@ -2,16 +2,14 @@ package com.opendatajungle.knowledge.api.client.controller;
 
 import com.opendatajungle.commons.business.exception.NotFoundException;
 import com.opendatajungle.knowledge.api.business.model.Resource;
-import com.opendatajungle.knowledge.api.business.model.ResourceGroupPermission;
 import com.opendatajungle.knowledge.api.business.model.ResourceStatus;
 import com.opendatajungle.knowledge.api.business.service.ResourceUseCase;
 import com.opendatajungle.knowledge.api.client.dto.CreateResourceRequest;
 import com.opendatajungle.knowledge.api.client.dto.RenameResourceRequest;
 import com.opendatajungle.knowledge.api.client.dto.ResourceContentResponse;
-import com.opendatajungle.knowledge.api.client.dto.ResourceGroupPermissionRequest;
-import com.opendatajungle.knowledge.api.client.dto.ResourceGroupPermissionResponse;
 import com.opendatajungle.knowledge.api.client.dto.ResourceResponse;
 import com.opendatajungle.knowledge.api.client.service.ResourceCreationService;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -45,9 +43,10 @@ class ResourceControllerTest {
     private ResourceController controller;
 
     @Test
+    @DisplayName("createResource : Created resource response carries all fields")
     void createResource_shouldReturnCreatedResourceMappedToAllResponseFields() throws Exception {
         // Given
-        CreateResourceRequest request = new CreateResourceRequest("name", "content", null, "TEXT", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest("name", "content", null, "TEXT", null, null);
         Resource created = aResource();
         when(resourceCreationService.createGeneralResource(request)).thenReturn(created);
 
@@ -63,14 +62,14 @@ class ResourceControllerTest {
         assertThat(response.sourceType()).isEqualTo(created.getSourceType());
         assertThat(response.sourceName()).isEqualTo(created.getSourceName());
         assertThat(response.size()).isEqualTo(created.getSize());
-        assertThat(response.createdBy()).isEqualTo(created.getCreatedBy());
+        assertThat(response.createdByUserId()).isEqualTo(created.getCreatedByUserId());
         assertThat(response.folderId()).isEqualTo(created.getFolderId());
-        assertThat(response.groupPermissions()).containsExactly(new ResourceGroupPermissionResponse(created.getGroupPermissions().getFirst()));
         assertThat(response.createdAt()).isEqualTo(created.getCreatedAt());
         assertThat(response.updatedAt()).isEqualTo(created.getUpdatedAt());
     }
 
     @Test
+    @DisplayName("createResourceFromFile : File upload is mapped to a creation request")
     void createResourceFromFile_shouldBuildFileRequest_andDelegateToCreationService() throws Exception {
         // Given
         MultipartFile file = new MockMultipartFile("file", "doc.txt", "text/plain", "hello".getBytes());
@@ -80,10 +79,7 @@ class ResourceControllerTest {
         ArgumentCaptor<CreateResourceRequest> requestCaptor = ArgumentCaptor.forClass(CreateResourceRequest.class);
 
         // When
-        ResourceGroupPermissionRequest groupPermission = new ResourceGroupPermissionRequest(UUID.randomUUID(), UUID.randomUUID());
-        List<ResourceGroupPermissionRequest> groupPermissions = List.of(groupPermission);
-
-        ResourceResponse response = controller.createResourceFromFile(file, "doc", "metadata", folderId, groupPermissions);
+        ResourceResponse response = controller.createResourceFromFile(file, "doc", "metadata", folderId);
 
         // Then
         assertThat(response.id()).isEqualTo(created.getId());
@@ -93,7 +89,6 @@ class ResourceControllerTest {
         assertThat(capturedRequest.sourceType()).isEqualTo("file");
         assertThat(capturedRequest.folderId()).isEqualTo(folderId);
         assertThat(capturedRequest.metadata()).isEqualTo("metadata");
-        assertThat(capturedRequest.groupPermissions()).isEqualTo(groupPermissions);
     }
 
     @Test
@@ -115,6 +110,7 @@ class ResourceControllerTest {
     }
 
     @Test
+    @DisplayName("getResourceById : Resource response carries all fields")
     void getResourceById_shouldReturnResourceMappedToAllResponseFields() {
         // Given
         Resource resource = aResource();
@@ -132,9 +128,8 @@ class ResourceControllerTest {
         assertThat(response.sourceType()).isEqualTo(resource.getSourceType());
         assertThat(response.sourceName()).isEqualTo(resource.getSourceName());
         assertThat(response.size()).isEqualTo(resource.getSize());
-        assertThat(response.createdBy()).isEqualTo(resource.getCreatedBy());
+        assertThat(response.createdByUserId()).isEqualTo(resource.getCreatedByUserId());
         assertThat(response.folderId()).isEqualTo(resource.getFolderId());
-        assertThat(response.groupPermissions()).containsExactly(new ResourceGroupPermissionResponse(resource.getGroupPermissions().getFirst()));
         assertThat(response.createdAt()).isEqualTo(resource.getCreatedAt());
         assertThat(response.updatedAt()).isEqualTo(resource.getUpdatedAt());
     }
@@ -255,9 +250,8 @@ class ResourceControllerTest {
         resource.setSourceType("file");
         resource.setSourceName("test.txt");
         resource.setSize(42L);
-        resource.setCreatedBy("alice");
+        resource.setCreatedByUserId(UUID.randomUUID());
         resource.setFolderId(UUID.randomUUID());
-        resource.setGroupPermissions(List.of(new ResourceGroupPermission(UUID.randomUUID(), UUID.randomUUID())));
         return resource;
     }
 }

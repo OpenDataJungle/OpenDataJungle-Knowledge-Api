@@ -3,7 +3,6 @@ package com.opendatajungle.knowledge.api.business.model;
 import com.opendatajungle.commons.util.DateUtils;
 
 import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 
 public class Resource {
@@ -16,9 +15,8 @@ public class Resource {
     private String sourceType;
     private String sourceName;
     private Long size;
-    private String createdBy;
+    private UUID createdByUserId;
     private UUID folderId;
-    private List<ResourceGroupPermission> groupPermissions;
     private Instant createdAt;
     private Instant updatedAt;
 
@@ -110,13 +108,14 @@ public class Resource {
         this.size = size;
     }
 
-    public String getCreatedBy() {
-        return createdBy;
+    public UUID getCreatedByUserId() {
+        return createdByUserId;
     }
 
-    public void setCreatedBy(String createdBy) {
-        this.createdBy = createdBy;
+    public void setCreatedByUserId(UUID createdByUserId) {
+        this.createdByUserId = createdByUserId;
     }
+
 
     public UUID getFolderId() {
         return folderId;
@@ -126,13 +125,6 @@ public class Resource {
         this.folderId = folderId;
     }
 
-    public List<ResourceGroupPermission> getGroupPermissions() {
-        return groupPermissions;
-    }
-
-    public void setGroupPermissions(List<ResourceGroupPermission> groupPermissions) {
-        this.groupPermissions = groupPermissions;
-    }
 
     public Instant getCreatedAt() {
         return createdAt;

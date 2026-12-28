@@ -4,6 +4,7 @@ import com.opendatajungle.commons.business.exception.ParamException;
 import com.opendatajungle.knowledge.api.business.model.Resource;
 import com.opendatajungle.knowledge.api.business.service.ResourceUseCase;
 import com.opendatajungle.knowledge.api.client.dto.CreateResourceRequest;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -36,11 +37,12 @@ class TxtFileResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : File resource is built and created")
     void processResource_shouldPopulateResourceFromFile_andDelegateToUseCase() throws Exception {
         // Given
         UUID folderId = UUID.randomUUID();
         MultipartFile file = new MockMultipartFile("file", "../secret/notes.txt", null, "hello world".getBytes());
-        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, folderId, null);
+        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, folderId);
         Resource resource = new Resource();
         resource.setName("notes");
         when(resourceUseCase.createResource(any(Resource.class))).thenReturn(resource);
@@ -59,10 +61,11 @@ class TxtFileResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : Windows path is stripped from file name")
     void processResource_shouldSanitizeFileName_whenOriginalFilenameContainsWindowsPath() throws Exception {
         // Given
         MultipartFile file = new MockMultipartFile("file", "C:\\Windows\\System32\\evil.txt", null, "hello".getBytes());
-        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, null);
         Resource resource = new Resource();
         resource.setName("notes");
         when(resourceUseCase.createResource(any(Resource.class))).thenReturn(resource);
@@ -75,10 +78,11 @@ class TxtFileResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : Null file name is rejected")
     void processResource_shouldThrowParamException_whenOriginalFilenameIsNull() {
         // Given
         MultipartFile file = new MockMultipartFile("file", null, null, "hello".getBytes());
-        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, null);
         Resource resource = new Resource();
         resource.setName("notes");
 
@@ -89,10 +93,11 @@ class TxtFileResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : Blank file name is rejected")
     void processResource_shouldThrowParamException_whenOriginalFilenameIsBlank() {
         // Given
         MultipartFile file = new MockMultipartFile("file", " ", null, "hello".getBytes());
-        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, null);
         Resource resource = new Resource();
         resource.setName("notes");
 
@@ -103,10 +108,11 @@ class TxtFileResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : File name blank after sanitizing is rejected")
     void processResource_shouldThrowParamException_whenSanitizedFileNameIsBlank() {
         // Given
         MultipartFile file = new MockMultipartFile("file", " / ", null, "hello".getBytes());
-        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, null);
         Resource resource = new Resource();
         resource.setName("notes");
 
@@ -117,10 +123,11 @@ class TxtFileResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : Blank resource name is rejected for a file")
     void processResource_shouldThrowParamException_whenResourceNameIsBlank() {
         // Given
         MultipartFile file = new MockMultipartFile("file", "notes.txt", "text/plain", "hello".getBytes());
-        CreateResourceRequest request = new CreateResourceRequest(" ", null, null, "file", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest(" ", null, null, "file", null, null);
         Resource resource = new Resource();
         resource.setName(" ");
 
@@ -131,10 +138,11 @@ class TxtFileResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : Blank file content is rejected")
     void processResource_shouldThrowParamException_whenFileContentIsBlank() {
         // Given
         MultipartFile file = new MockMultipartFile("file", "notes.txt", "text/plain", " ".getBytes());
-        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest("notes", null, null, "file", null, null);
         Resource resource = new Resource();
         resource.setName("notes");
 

@@ -2,9 +2,11 @@ package com.opendatajungle.knowledge.api.infra.repository;
 
 import com.opendatajungle.knowledge.api.business.exception.ResourceDeletionException;
 import com.opendatajungle.knowledge.api.business.exception.SemanticSearchException;
+import com.opendatajungle.knowledge.api.business.model.Folder;
 import com.opendatajungle.knowledge.api.business.model.PartialResource;
 import com.opendatajungle.knowledge.api.business.model.Resource;
 import com.opendatajungle.knowledge.api.business.repository.VectorStoreRepository;
+import com.opendatajungle.knowledge.api.business.service.ReferenceDataUseCase;
 import com.opendatajungle.knowledge.api.business.service.splitter.DocumentSplitterFactory;
 import org.postgresql.util.PGobject;
 import org.slf4j.Logger;
@@ -31,12 +33,15 @@ public class VectorRepositoryAdapter implements VectorStoreRepository {
     private final JdbcTemplate jdbcTemplate;
     private final EmbeddingModel embeddingModel;
     private final DocumentSplitterFactory documentSplitterFactory;
+    private final ReferenceDataUseCase referenceDataUseCase;
 
-    public VectorRepositoryAdapter(VectorStore vectorStore, JdbcTemplate jdbcTemplate, EmbeddingModel embeddingModel, DocumentSplitterFactory documentSplitterFactory) {
+    public VectorRepositoryAdapter(VectorStore vectorStore, JdbcTemplate jdbcTemplate, EmbeddingModel embeddingModel,
+                                   DocumentSplitterFactory documentSplitterFactory, ReferenceDataUseCase referenceDataUseCase) {
         this.vectorStore = vectorStore;
         this.jdbcTemplate = jdbcTemplate;
         this.embeddingModel = embeddingModel;
         this.documentSplitterFactory = documentSplitterFactory;
+        this.referenceDataUseCase = referenceDataUseCase;
     }
 
     public void addResource(Resource resource) {
@@ -57,7 +62,9 @@ public class VectorRepositoryAdapter implements VectorStoreRepository {
         logger.info("[{}] Loaded {} documents", resource.getName(), taggedDocs.size());
     }
 
-    public List<PartialResource> searchSimilar(String query, int limit, double minSimilarity, String currentUser, List<UUID> resourceIds) {
+    public List<PartialResource> currentUserSearchSimilar(String query, int limit, double minSimilarity, List<UUID> resourceIds) {
+        UUID currentUserId = referenceDataUseCase.getCurrentUserId();
+
         try {
             float[] vector = embeddingModel.embed(query);
 
@@ -76,21 +83,17 @@ public class VectorRepositoryAdapter implements VectorStoreRepository {
                     WITH authorized_resources AS (
                         SELECT r.id, r.name, r.content_type, r.metadata, r.created_at, r.updated_at
                         FROM knowledge.resource r
-                        LEFT JOIN knowledge.folder f ON r.folder_id = f.id
-                        WHERE ( -- Security check: only return resources that the user has access to
-                            r.created_by = ?
-                            OR f.created_by = ?
+                        INNER JOIN knowledge.folder f ON r.folder_id = f.id
+                        WHERE ( -- Security check: a resource is reached only through its folder, via the
+                                -- groups attached to that folder. Having created the resource or the folder
+                                -- grants nothing, except in the personal space of the caller, which
+                                -- carries no group of its own.
+                            ((f.complete_path = ? OR f.complete_path LIKE ? || '/%')
+                                AND f.created_by_user_id = ?)
                             OR f.id IN (
                                 SELECT fg.folder_id FROM knowledge.folder_group fg
-                                INNER JOIN reference_data.group_users gu ON fg.group_id = gu.group_id
-                                INNER JOIN reference_data.users u ON gu.user_id = u.id AND u.username = ?
+                                INNER JOIN reference_data.group_users gu ON fg.group_id = gu.group_id AND gu.user_id = ?
                                 INNER JOIN reference_data.permissions p ON gu.permission_id = p.id AND p.can_read = true
-                            )
-                            OR r.id IN (
-                                SELECT rgp.resource_id FROM knowledge.resource_group_permission rgp
-                                INNER JOIN reference_data.group_users gu ON rgp.group_id = gu.group_id
-                                INNER JOIN reference_data.users u ON gu.user_id = u.id AND u.username = ?
-                                INNER JOIN reference_data.permissions p ON rgp.permission_id = p.id AND p.can_read = true
                             )
                         )
                     """ + resourceIdFilter + """
@@ -127,10 +130,11 @@ public class VectorRepositoryAdapter implements VectorStoreRepository {
                     conn -> {
                         int paramIndex = 1;
                         PreparedStatement ps = conn.prepareStatement(sql);
-                        ps.setObject(paramIndex++, currentUser);
-                        ps.setObject(paramIndex++, currentUser);
-                        ps.setObject(paramIndex++, currentUser);
-                        ps.setObject(paramIndex++, currentUser);
+                        String personalPath = Folder.personalPathOf(currentUserId);
+                        ps.setString(paramIndex++, personalPath);
+                        ps.setString(paramIndex++, personalPath);
+                        ps.setObject(paramIndex++, currentUserId);
+                        ps.setObject(paramIndex++, currentUserId);
                         if (StringUtils.hasText(resourceIdFilter)) {
                             ps.setArray(paramIndex++, conn.createArrayOf("uuid", resourceIds.toArray()));
                         }

@@ -9,6 +9,6 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "open-data-jungle.reference-data-api")
 public class OpenDataJungleReferenceDataApiProperties {
     private String baseUrl;
-    private String userByUsername;
+    private String userMe;
     private String userGroupsByUserId;
 }

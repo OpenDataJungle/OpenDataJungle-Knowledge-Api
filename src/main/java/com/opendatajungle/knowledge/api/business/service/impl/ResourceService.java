@@ -2,18 +2,15 @@ package com.opendatajungle.knowledge.api.business.service.impl;
 
 import com.opendatajungle.commons.business.exception.NotFoundException;
 import com.opendatajungle.commons.business.exception.ParamException;
+import com.opendatajungle.commons.util.StringUtils;
 import com.opendatajungle.knowledge.api.business.exception.VectorizationException;
 import com.opendatajungle.knowledge.api.business.model.Resource;
-import com.opendatajungle.knowledge.api.business.model.ResourceGroupPermission;
 import com.opendatajungle.knowledge.api.business.model.ResourceStatus;
 import com.opendatajungle.knowledge.api.business.repository.ResourceRepository;
 import com.opendatajungle.knowledge.api.business.repository.VectorStoreRepository;
-import com.opendatajungle.commons.business.service.AuthenticationUseCase;
 import com.opendatajungle.knowledge.api.business.service.FolderUseCase;
 import com.opendatajungle.knowledge.api.business.service.ReferenceDataUseCase;
 import com.opendatajungle.knowledge.api.business.service.ResourceUseCase;
-import com.opendatajungle.commons.util.CollectionUtils;
-import com.opendatajungle.commons.util.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -28,18 +25,15 @@ public class ResourceService implements ResourceUseCase {
     private final ResourceRepository resourceRepository;
     private final VectorStoreRepository vectorRepository;
     private final FolderUseCase folderUseCase;
-    private final AuthenticationUseCase authenticationUseCase;
     private final ReferenceDataUseCase referenceDataUseCase;
 
     public ResourceService(ResourceRepository resourceRepository,
                            VectorStoreRepository vectorRepository,
                            final FolderUseCase folderUseCase,
-                           final AuthenticationUseCase authenticationUseCase,
                            final ReferenceDataUseCase referenceDataUseCase) {
         this.resourceRepository = resourceRepository;
         this.vectorRepository = vectorRepository;
         this.folderUseCase = folderUseCase;
-        this.authenticationUseCase = authenticationUseCase;
         this.referenceDataUseCase = referenceDataUseCase;
     }
 
@@ -51,21 +45,11 @@ public class ResourceService implements ResourceUseCase {
             resource.setFolderId(folderUseCase.getOrCreateDefaultFolder().getId());
         }
 
-        validateGroupPermissions(resource.getGroupPermissions());
+        resource.setCreatedByUserId(referenceDataUseCase.getCurrentUserId());
 
         return processResourceVectorization(resource);
     }
 
-    private void validateGroupPermissions(List<ResourceGroupPermission> groupPermissions) {
-        if (CollectionUtils.isEmpty(groupPermissions)) {
-            return;
-        }
-
-        List<UUID> groupIds = groupPermissions.stream().map(ResourceGroupPermission::getGroupId).toList();
-        if (!referenceDataUseCase.hasCurrentUserWriteGroupAccess(groupIds)) {
-            throw new ParamException("RESOURCE_GROUP_ACCESS_DENIED", "Current user does not have write access to the specified group", "groupId");
-        }
-    }
 
     @Override
     public Optional<Resource> findById(UUID id) {
@@ -131,12 +115,7 @@ public class ResourceService implements ResourceUseCase {
     }
 
     private boolean hasCurrentUserWriteAccess(Resource resource) {
-        if (authenticationUseCase.getCurrentUser().equals(resource.getCreatedBy())) {
-            return true;
-        }
-
-        return resource.getFolderId() != null
-                && (folderUseCase.hasCurrentUserWriteAccess(resource.getFolderId()) || resourceRepository.hasCurrentUserWriteAccess(resource.getId()));
+        return resource.getFolderId() != null && folderUseCase.hasCurrentUserWriteAccess(resource.getFolderId());
     }
 
     private Resource processResourceVectorization(Resource resource) {

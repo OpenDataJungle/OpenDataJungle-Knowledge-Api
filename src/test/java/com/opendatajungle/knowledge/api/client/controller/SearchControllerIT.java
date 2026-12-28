@@ -5,6 +5,7 @@ import com.opendatajungle.knowledge.api.client.dto.SearchRequest;
 import com.opendatajungle.knowledge.api.testconfig.TestDataLoader;
 import com.opendatajungle.knowledge.api.testconfig.TestcontainersConfiguration;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,8 +13,10 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
+import com.opendatajungle.knowledge.api.infra.repository.ReferenceDataRepository;
+
+import java.util.UUID;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,7 +37,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@WithMockUser
 @Transactional
 @Import(TestcontainersConfiguration.class)
 class SearchControllerIT {
@@ -51,8 +53,14 @@ class SearchControllerIT {
     @MockitoBean
     private EmbeddingModel embeddingModel;
 
+    @MockitoBean
+    private ReferenceDataRepository referenceDataRepository;
+
     @BeforeEach
     void setUp() {
+        when(referenceDataRepository.getCurrentUserId())
+                .thenReturn(UUID.fromString("00000000-0000-0000-0000-000000000001"));
+
         testDataLoader.cleanDatabase();
         testDataLoader.loadTestDefaultData();
 
@@ -97,11 +105,19 @@ class SearchControllerIT {
     }
 
     @Test
+    @DisplayName("searchSemantic : Empty database yields no search results")
     void searchSemantic_shouldReturnEmptyList_whenNoDataInDatabase() throws Exception {
         // Given
-        testDataLoader.cleanDatabase();
-
         SearchRequest request = new SearchRequest("nonexistent query", 10, null, null);
+
+        // Pre-Checks: the loaded fixtures do answer that same query
+        mockMvc.perform(post(SEARCH_SEMANTIC_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThan(0))));
+
+        testDataLoader.cleanDatabase();
 
         // When & Then
         mockMvc.perform(post(SEARCH_SEMANTIC_PATH)

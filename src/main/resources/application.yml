@@ -19,6 +19,10 @@ spring:
     driver-class-name: ${DATABASE_DRIVER:org.postgresql.Driver}
     hikari:
       connection-init-sql: ${DATABASE_CONNECTION_INIT_SQL:SET search_path TO knowledge, public}
+  liquibase:
+    enabled: ${LIQUIBASE_ENABLED:true}
+    change-log: ${LIQUIBASE_CHANGE_LOG:classpath:db/changelog/db.changelog-master.yaml}
+    liquibase-schema: ${LIQUIBASE_SCHEMA:knowledge}
   jpa:
     hibernate:
       ddl-auto: ${JPA_DDL_AUTO:none}
@@ -84,4 +88,4 @@ open-data-jungle:
   reference-data-api:
     base-url: ${OPEN_DATA_JUNGLE_REFERENCE_DATA_API_BASE_URL:http://localhost:8083/api/v1}
     user-groups-by-user-id: ${OPEN_DATA_JUNGLE_REFERENCE_DATA_API_USER_GROUPS:/users/{userId}/groups}
-    user-by-username: ${OPEN_DATA_JUNGLE_REFERENCE_DATA_API_USER_BY_NAME:/users/username/{username}}
+    user-me: ${OPEN_DATA_JUNGLE_REFERENCE_DATA_API_USER_ME:/users/me}

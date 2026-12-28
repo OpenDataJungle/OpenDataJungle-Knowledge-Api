@@ -1,5 +1,6 @@
 package com.opendatajungle.knowledge.api.client.dto;
 
+import com.opendatajungle.knowledge.api.business.model.Folder;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
@@ -16,7 +17,21 @@ public class FolderResponse {
     private String completePath;
     private UUID parentId;
     private List<UUID> groupIds;
-    private String createdBy;
+    private UUID createdByUserId;
     private Instant createdAt;
     private Instant updatedAt;
+
+    public static FolderResponse toResponse(Folder folder) {
+        return new FolderResponse(
+                folder.getId(),
+                folder.getName(),
+                folder.getPath(),
+                folder.getCompletePath(),
+                folder.getParentId(),
+                folder.getGroupIds(),
+                folder.getCreatedByUserId(),
+                folder.getCreatedAt(),
+                folder.getUpdatedAt()
+        );
+    }
 }

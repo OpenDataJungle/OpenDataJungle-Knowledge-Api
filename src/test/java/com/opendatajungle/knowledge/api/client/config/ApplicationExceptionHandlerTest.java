@@ -3,6 +3,7 @@ package com.opendatajungle.knowledge.api.client.config;
 import com.opendatajungle.commons.client.dto.GeneralResponseException;
 import com.opendatajungle.knowledge.api.business.exception.ContentDownloadException;
 import com.opendatajungle.knowledge.api.business.exception.HttpDownloadException;
+import com.opendatajungle.knowledge.api.business.exception.ReferenceDataUnavailableException;
 import com.opendatajungle.knowledge.api.business.exception.ResourceDeletionException;
 import com.opendatajungle.knowledge.api.business.exception.SemanticSearchException;
 import com.opendatajungle.knowledge.api.business.exception.VectorizationException;
@@ -10,6 +11,7 @@ import com.opendatajungle.knowledge.api.client.exception.UnsupportedFileExtensio
 import com.opendatajungle.knowledge.api.client.exception.UnsupportedSourceTypeException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -122,6 +124,22 @@ class ApplicationExceptionHandlerTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
         assertThat(response.getBody().code()).isEqualTo("HTTP_DOWNLOAD_ERROR");
         assertThat(response.getBody().path()).isEqualTo(REQUEST_PATH);
+    }
+
+    @Test
+    @DisplayName("handleReferenceDataUnavailableException : Outage is reported without leaking its cause")
+    void handleReferenceDataUnavailableException_shouldReturnBadGateway() {
+        // Given
+        ReferenceDataUnavailableException ex = new ReferenceDataUnavailableException(new RuntimeException("boom"));
+
+        // When
+        ResponseEntity<GeneralResponseException> response = handler.handleReferenceDataUnavailableException(ex, request);
+
+        // Then
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_GATEWAY);
+        assertThat(response.getBody().code()).isEqualTo("REFERENCE_DATA_UNAVAILABLE");
+        assertThat(response.getBody().path()).isEqualTo(REQUEST_PATH);
+        assertThat(response.getBody().message()).isEqualTo("The reference-data service could not be reached");
     }
 
     @Test

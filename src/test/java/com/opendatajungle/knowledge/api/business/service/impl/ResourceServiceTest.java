@@ -5,13 +5,13 @@ import com.opendatajungle.commons.business.exception.ParamException;
 import com.opendatajungle.knowledge.api.business.exception.VectorizationException;
 import com.opendatajungle.knowledge.api.business.model.Folder;
 import com.opendatajungle.knowledge.api.business.model.Resource;
-import com.opendatajungle.knowledge.api.business.model.ResourceGroupPermission;
 import com.opendatajungle.knowledge.api.business.model.ResourceStatus;
 import com.opendatajungle.knowledge.api.business.repository.ResourceRepository;
 import com.opendatajungle.knowledge.api.business.repository.VectorStoreRepository;
-import com.opendatajungle.commons.business.service.AuthenticationUseCase;
 import com.opendatajungle.knowledge.api.business.service.FolderUseCase;
 import com.opendatajungle.knowledge.api.business.service.ReferenceDataUseCase;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -27,12 +27,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ResourceServiceTest {
+    private static final UUID ALICE_ID = UUID.fromString("a11ce000-0000-0000-0000-000000000001");
+
+    private static final UUID BOB_ID = UUID.fromString("b0b00000-0000-0000-0000-000000000002");
 
     @Mock
     private ResourceRepository resourceRepository;
@@ -44,21 +48,23 @@ class ResourceServiceTest {
     private FolderUseCase folderUseCase;
 
     @Mock
-    private AuthenticationUseCase authenticationUseCase;
-
-    @Mock
     private ReferenceDataUseCase referenceDataUseCase;
 
     @InjectMocks
     private ResourceService service;
 
+    @BeforeEach
+    void setUp() {
+        lenient().when(referenceDataUseCase.getCurrentUserId()).thenReturn(ALICE_ID);
+    }
+
     @Test
+    @DisplayName("createResource : Resource without folder goes to default folder")
     void createResource_shouldAssignDefaultFolder_whenFolderIdIsNull() {
         // Given
         Resource resource = new Resource("doc", "content", "text/plain", null);
         UUID defaultFolderId = UUID.randomUUID();
-        Folder defaultFolder = new Folder();
-        defaultFolder.setId(defaultFolderId);
+        Folder defaultFolder = new Folder(defaultFolderId, "default", "/", List.of(), ALICE_ID);
         when(folderUseCase.getOrCreateDefaultFolder()).thenReturn(defaultFolder);
         when(resourceRepository.save(any(Resource.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -67,6 +73,7 @@ class ResourceServiceTest {
 
         // Then
         assertThat(result.getFolderId()).isEqualTo(defaultFolderId);
+        assertThat(result.getCreatedByUserId()).isEqualTo(ALICE_ID);
         assertThat(result.getStatus()).isEqualTo(ResourceStatus.VECTORIZED);
     }
 
@@ -83,48 +90,14 @@ class ResourceServiceTest {
                 .isInstanceOf(NotFoundException.class);
     }
 
-    @Test
-    void createResource_shouldThrowParamException_whenGroupPermissionsNotWritable() {
-        // Given
-        UUID folderId = UUID.randomUUID();
-        UUID groupId = UUID.randomUUID();
-        Resource resource = new Resource("doc", "content", "text/plain", null);
-        resource.setFolderId(folderId);
-        resource.setGroupPermissions(List.of(new ResourceGroupPermission(groupId, UUID.randomUUID())));
-        when(folderUseCase.hasCurrentUserWriteAccess(folderId)).thenReturn(true);
-        when(referenceDataUseCase.hasCurrentUserWriteGroupAccess(List.of(groupId))).thenReturn(false);
 
-        // When & Then
-        assertThatThrownBy(() -> service.createResource(resource))
-                .isInstanceOf(ParamException.class)
-                .satisfies(ex -> assertThat(((ParamException) ex).getCode()).isEqualTo("RESOURCE_GROUP_ACCESS_DENIED"));
-    }
 
     @Test
-    void createResource_shouldSucceed_whenGroupPermissionsAreWritable() {
-        // Given
-        UUID folderId = UUID.randomUUID();
-        UUID groupId = UUID.randomUUID();
-        Resource resource = new Resource("doc", "content", "text/plain", null);
-        resource.setFolderId(folderId);
-        resource.setGroupPermissions(List.of(new ResourceGroupPermission(groupId, UUID.randomUUID())));
-        when(folderUseCase.hasCurrentUserWriteAccess(folderId)).thenReturn(true);
-        when(referenceDataUseCase.hasCurrentUserWriteGroupAccess(List.of(groupId))).thenReturn(true);
-        when(resourceRepository.save(any(Resource.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        // When
-        Resource result = service.createResource(resource);
-
-        // Then
-        assertThat(result.getStatus()).isEqualTo(ResourceStatus.VECTORIZED);
-    }
-
-    @Test
+    @DisplayName("createResource : Vectorization failure marks resource as error")
     void createResource_shouldMarkErrorAndThrowVectorizationException_whenVectorizationFails() {
         // Given
         Resource resource = new Resource("doc", "content", "text/plain", null);
-        Folder defaultFolder = new Folder();
-        defaultFolder.setId(UUID.randomUUID());
+        Folder defaultFolder = new Folder(UUID.randomUUID(), "default", "/", List.of(), ALICE_ID);
         when(folderUseCase.getOrCreateDefaultFolder()).thenReturn(defaultFolder);
         when(resourceRepository.save(any(Resource.class))).thenAnswer(invocation -> invocation.getArgument(0));
         doThrow(new RuntimeException("embedding failed")).when(vectorRepository).addResource(any(Resource.class));
@@ -213,14 +186,17 @@ class ResourceServiceTest {
     }
 
     @Test
-    void deleteResource_shouldDeleteVectorsAndResource_whenCurrentUserIsOwner() {
+    @DisplayName("deleteResource : Folder write access allows deletion")
+    void deleteResource_shouldDeleteVectorsAndResource_whenFolderGrantsWriteAccess() {
         // Given
         UUID id = UUID.randomUUID();
+        UUID folderId = UUID.randomUUID();
         Resource resource = new Resource("doc", "content", "text/plain", null);
         resource.setId(id);
-        resource.setCreatedBy("alice");
+        resource.setCreatedByUserId(BOB_ID);
+        resource.setFolderId(folderId);
         when(resourceRepository.findByIdWithAccessControl(id)).thenReturn(Optional.of(resource));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
+        when(folderUseCase.hasCurrentUserWriteAccess(folderId)).thenReturn(true);
 
         // When
         service.deleteResource(id);
@@ -243,18 +219,17 @@ class ResourceServiceTest {
     }
 
     @Test
+    @DisplayName("deleteResource : Deletion without write access is not found")
     void deleteResource_shouldThrowNotFoundException_whenCurrentUserHasNoWriteAccess() {
         // Given
         UUID id = UUID.randomUUID();
         UUID folderId = UUID.randomUUID();
         Resource resource = new Resource("doc", "content", "text/plain", null);
         resource.setId(id);
-        resource.setCreatedBy("bob");
+        resource.setCreatedByUserId(BOB_ID);
         resource.setFolderId(folderId);
         when(resourceRepository.findByIdWithAccessControl(id)).thenReturn(Optional.of(resource));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
         when(folderUseCase.hasCurrentUserWriteAccess(folderId)).thenReturn(false);
-        when(resourceRepository.hasCurrentUserWriteAccess(id)).thenReturn(false);
 
         // When & Then
         assertThatThrownBy(() -> service.deleteResource(id))
@@ -263,57 +238,15 @@ class ResourceServiceTest {
     }
 
     @Test
-    void deleteResource_shouldAllowDeletion_whenResourceLevelGroupGrantsWriteAccess() {
-        // Given
-        UUID id = UUID.randomUUID();
-        UUID folderId = UUID.randomUUID();
-        Resource resource = new Resource("doc", "content", "text/plain", null);
-        resource.setId(id);
-        resource.setCreatedBy("bob");
-        resource.setFolderId(folderId);
-        when(resourceRepository.findByIdWithAccessControl(id)).thenReturn(Optional.of(resource));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
-        when(folderUseCase.hasCurrentUserWriteAccess(folderId)).thenReturn(false);
-        when(resourceRepository.hasCurrentUserWriteAccess(id)).thenReturn(true);
-
-        // When
-        service.deleteResource(id);
-
-        // Then
-        verify(resourceRepository).deleteById(id);
-    }
-
-    @Test
-    void deleteResource_shouldAllowDeletion_whenFolderLevelWriteAccessGranted() {
-        // Given
-        UUID id = UUID.randomUUID();
-        UUID folderId = UUID.randomUUID();
-        Resource resource = new Resource("doc", "content", "text/plain", null);
-        resource.setId(id);
-        resource.setCreatedBy("bob");
-        resource.setFolderId(folderId);
-        when(resourceRepository.findByIdWithAccessControl(id)).thenReturn(Optional.of(resource));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
-        when(folderUseCase.hasCurrentUserWriteAccess(folderId)).thenReturn(true);
-
-        // When
-        service.deleteResource(id);
-
-        // Then
-        verify(resourceRepository).deleteById(id);
-        verify(resourceRepository, never()).hasCurrentUserWriteAccess(any());
-    }
-
-    @Test
-    void deleteResource_shouldThrowNotFoundException_whenFolderIdIsNullAndCurrentUserIsNotOwner() {
-        // Given
+    @DisplayName("deleteResource : Resource without folder cannot be deleted")
+    void deleteResource_shouldThrowNotFoundException_whenFolderIdIsNull() {
+        // Given: a resource is only ever reached through its folder
         UUID id = UUID.randomUUID();
         Resource resource = new Resource("doc", "content", "text/plain", null);
         resource.setId(id);
-        resource.setCreatedBy("bob");
+        resource.setCreatedByUserId(BOB_ID);
         resource.setFolderId(null);
         when(resourceRepository.findByIdWithAccessControl(id)).thenReturn(Optional.of(resource));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
 
         // When & Then
         assertThatThrownBy(() -> service.deleteResource(id))
@@ -323,14 +256,17 @@ class ResourceServiceTest {
     }
 
     @Test
+    @DisplayName("reprocessResource : Reprocessing replaces vectors")
     void reprocessResource_shouldDeleteOldVectorsAndReVectorize() {
         // Given
         UUID id = UUID.randomUUID();
+        UUID folderId = UUID.randomUUID();
         Resource resource = new Resource("doc", "content", "text/plain", null);
         resource.setId(id);
-        resource.setCreatedBy("alice");
+        resource.setCreatedByUserId(ALICE_ID);
+        resource.setFolderId(folderId);
         when(resourceRepository.findByIdWithAccessControl(id)).thenReturn(Optional.of(resource));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
+        when(folderUseCase.hasCurrentUserWriteAccess(folderId)).thenReturn(true);
         when(resourceRepository.save(any(Resource.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         // When
@@ -343,19 +279,58 @@ class ResourceServiceTest {
     }
 
     @Test
-    void renameResource_shouldUpdateName_whenCurrentUserIsOwner() {
+    @DisplayName("renameResource : Folder write access allows renaming")
+    void renameResource_shouldUpdateName_whenFolderGrantsWriteAccess() {
         // Given
         UUID id = UUID.randomUUID();
+        UUID folderId = UUID.randomUUID();
         Resource resource = new Resource("doc", "content", "text/plain", null);
         resource.setId(id);
-        resource.setCreatedBy("alice");
+        resource.setCreatedByUserId(ALICE_ID);
+        resource.setFolderId(folderId);
         when(resourceRepository.findByIdWithAccessControl(id)).thenReturn(Optional.of(resource));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
+        when(folderUseCase.hasCurrentUserWriteAccess(folderId)).thenReturn(true);
 
         // When
         service.renameResource(id, "new-name");
 
         // Then
         verify(resourceRepository).updateName(id, "new-name");
+    }
+
+    @Test
+    @DisplayName("reprocessResource : Reprocessing without write access is not found")
+    void reprocessResource_shouldThrowNotFoundException_whenCurrentUserHasNoWriteAccess() {
+        // Given
+        UUID id = givenReadOnlyResource();
+
+        // When & Then
+        assertThatThrownBy(() -> service.reprocessResource(id))
+                .isInstanceOf(NotFoundException.class);
+        verify(vectorRepository, never()).deleteResource(any());
+        verify(resourceRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("renameResource : Renaming without write access is not found")
+    void renameResource_shouldThrowNotFoundException_whenCurrentUserHasNoWriteAccess() {
+        // Given
+        UUID id = givenReadOnlyResource();
+
+        // When & Then
+        assertThatThrownBy(() -> service.renameResource(id, "new-name"))
+                .isInstanceOf(NotFoundException.class);
+        verify(resourceRepository, never()).updateName(any(), any());
+    }
+
+    private UUID givenReadOnlyResource() {
+        // Alice created the resource, which grants her nothing without write access to its folder
+        Resource resource = new Resource("doc", "content", "text/plain", null);
+        resource.setId(UUID.randomUUID());
+        resource.setCreatedByUserId(ALICE_ID);
+        resource.setFolderId(UUID.randomUUID());
+        when(resourceRepository.findByIdWithAccessControl(resource.getId())).thenReturn(Optional.of(resource));
+        when(folderUseCase.hasCurrentUserWriteAccess(resource.getFolderId())).thenReturn(false);
+        return resource.getId();
     }
 }

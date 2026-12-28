@@ -8,8 +8,8 @@
     "metadata": "{\"test\":\"data\"}",
     "sourceType": "TEXT",
     "sourceName": null,
-    "createdBy": "anonymous",
     "accessLevel": "PUBLIC",
-    "allowedRoles": null
+    "allowedRoles": null,
+    "createdByUserId": "00000000-0000-0000-0000-000000000001"
   }
 ]

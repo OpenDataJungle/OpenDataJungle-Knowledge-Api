@@ -10,7 +10,7 @@ public interface VectorStoreRepository {
 
     void addResource(Resource resource);
 
-    List<PartialResource> searchSimilar(String query, int limit, double minSimilarity, String currentUser, List<UUID> resourceIds);
+    List<PartialResource> currentUserSearchSimilar(String query, int limit, double minSimilarity, List<UUID> resourceIds);
 
     void deleteResource(UUID resourceId);
 }

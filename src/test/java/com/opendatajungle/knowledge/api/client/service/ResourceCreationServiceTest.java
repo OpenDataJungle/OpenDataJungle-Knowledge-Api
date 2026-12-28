@@ -2,14 +2,13 @@ package com.opendatajungle.knowledge.api.client.service;
 
 import com.opendatajungle.commons.business.exception.ParamException;
 import com.opendatajungle.knowledge.api.business.model.Resource;
-import com.opendatajungle.commons.business.service.AuthenticationUseCase;
 import com.opendatajungle.knowledge.api.client.dto.CreateResourceRequest;
-import com.opendatajungle.knowledge.api.client.dto.ResourceGroupPermissionRequest;
 import com.opendatajungle.knowledge.api.client.service.resource.files.FileResourceGeneration;
 import com.opendatajungle.knowledge.api.client.service.resource.files.FileResourceGenerationFactory;
 import com.opendatajungle.knowledge.api.client.service.resource.general.GeneralResourceGeneration;
 import com.opendatajungle.knowledge.api.client.service.resource.general.GeneralResourceGenerationFactory;
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -19,7 +18,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,9 +34,6 @@ class ResourceCreationServiceTest {
     private GeneralResourceGenerationFactory generalFactory;
 
     @Mock
-    private AuthenticationUseCase authenticationUseCase;
-
-    @Mock
     private GeneralResourceGeneration generalResourceGeneration;
 
     @Mock
@@ -51,10 +46,10 @@ class ResourceCreationServiceTest {
     private ResourceCreationService service;
 
     @Test
+    @DisplayName("createGeneralResource : Source type defaults to TEXT")
     void createGeneralResource_shouldUseDefaultTextSourceType_whenNoneProvided() throws Exception {
         // Given
-        CreateResourceRequest request = new CreateResourceRequest("name", "content", null, null, null, null, null);
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
+        CreateResourceRequest request = new CreateResourceRequest("name", "content", null, null, null, null);
         when(generalFactory.getResourceGeneration("TEXT")).thenReturn(generalResourceGeneration);
         Resource generated = new Resource();
         when(generalResourceGeneration.processResource(any(Resource.class), eq(request))).thenReturn(generated);
@@ -68,10 +63,10 @@ class ResourceCreationServiceTest {
     }
 
     @Test
+    @DisplayName("createGeneralResource : Source type is uppercased")
     void createGeneralResource_shouldUppercaseProvidedSourceType() throws Exception {
         // Given
-        CreateResourceRequest request = new CreateResourceRequest("name", null, "http://laulem.com", "url", null, null, null);
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
+        CreateResourceRequest request = new CreateResourceRequest("name", null, "http://laulem.com", "url", null, null);
         when(generalFactory.getResourceGeneration("URL")).thenReturn(generalResourceGeneration);
         when(generalResourceGeneration.processResource(any(Resource.class), eq(request))).thenReturn(new Resource());
 
@@ -83,14 +78,11 @@ class ResourceCreationServiceTest {
     }
 
     @Test
-    void createGeneralResource_shouldBuildBaseResourceWithCurrentUserAndGroupPermissions() throws Exception {
+    @DisplayName("createGeneralResource : Request fields reach the generator")
+    void createGeneralResource_shouldHandTheRequestFieldsToTheGenerator() throws Exception {
         // Given
-        UUID groupId = UUID.randomUUID();
-        UUID permissionId = UUID.randomUUID();
         CreateResourceRequest request = new CreateResourceRequest(
-                "name", "content", null, "TEXT", "meta", null,
-                List.of(new ResourceGroupPermissionRequest(groupId, permissionId)));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
+                "name", "content", null, "TEXT", "meta", null);
         when(generalFactory.getResourceGeneration("TEXT")).thenReturn(generalResourceGeneration);
         ArgumentCaptor<Resource> resourceCaptor = ArgumentCaptor.forClass(Resource.class);
         Resource generated = new Resource();
@@ -104,24 +96,17 @@ class ResourceCreationServiceTest {
         Resource captured = resourceCaptor.getValue();
         assertThat(captured.getName()).isEqualTo("name");
         assertThat(captured.getMetadata()).isEqualTo("meta");
-        assertThat(captured.getCreatedBy()).isEqualTo("alice");
-        assertThat(captured.getGroupPermissions()).hasSize(1);
-        assertThat(captured.getGroupPermissions().getFirst().getGroupId()).isEqualTo(groupId);
-        assertThat(captured.getGroupPermissions().getFirst().getPermissionId()).isEqualTo(permissionId);
     }
 
 
     @Test
+    @DisplayName("createFileResource : File resource is delegated to its generator")
     void createFileResource_shouldReturnGeneratedResource_whenFileIsValid() throws Exception {
         // Given
-        UUID groupId = UUID.randomUUID();
-        UUID permissionId = UUID.randomUUID();
         UUID folderId = UUID.randomUUID();
         MultipartFile file = new MockMultipartFile("file", "document.txt", "text/plain", "content".getBytes());
         CreateResourceRequest request = new CreateResourceRequest(
-                "name", null, null, "file", "meta", folderId,
-                List.of(new ResourceGroupPermissionRequest(groupId, permissionId)));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
+                "name", null, null, "file", "meta", folderId);
         when(fileFactory.getResourceGeneration(file)).thenReturn(fileResourceGeneration);
         ArgumentCaptor<Resource> resourceCaptor = ArgumentCaptor.forClass(Resource.class);
         Resource generated = new Resource();
@@ -136,17 +121,14 @@ class ResourceCreationServiceTest {
         Resource captured = resourceCaptor.getValue();
         assertThat(captured.getName()).isEqualTo("name");
         assertThat(captured.getMetadata()).isEqualTo("meta");
-        assertThat(captured.getCreatedBy()).isEqualTo("alice");
-        assertThat(captured.getGroupPermissions()).hasSize(1);
-        assertThat(captured.getGroupPermissions().getFirst().getGroupId()).isEqualTo(groupId);
-        assertThat(captured.getGroupPermissions().getFirst().getPermissionId()).isEqualTo(permissionId);
     }
 
     @Test
+    @DisplayName("createFileResource : Empty file is rejected")
     void createFileResource_shouldThrowParamException_whenFileIsEmpty() {
         // Given
         MultipartFile emptyFile = new MockMultipartFile("file", "empty.txt", "text/plain", new byte[0]);
-        CreateResourceRequest request = new CreateResourceRequest("name", null, null, "file", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest("name", null, null, "file", null, null);
 
         // When & Then
         assertThatThrownBy(() -> service.createFileResource(request, emptyFile))
@@ -156,9 +138,10 @@ class ResourceCreationServiceTest {
     }
 
     @Test
+    @DisplayName("createFileResource : Null file is rejected")
     void createFileResource_shouldThrowParamException_whenFileIsNull() {
         // Given
-        CreateResourceRequest request = new CreateResourceRequest("name", null, null, "file", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest("name", null, null, "file", null, null);
 
         // When & Then
         assertThatThrownBy(() -> service.createFileResource(request, null))
@@ -167,21 +150,4 @@ class ResourceCreationServiceTest {
                 .isEqualTo("file");
     }
 
-    @Test
-    void createGeneralResource_shouldMapGroupPermissionsToEmptyList_whenNoneProvided() throws Exception {
-        // Given
-        CreateResourceRequest request = new CreateResourceRequest("name", "content", null, "TEXT", null, null, null);
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
-        when(generalFactory.getResourceGeneration("TEXT")).thenReturn(generalResourceGeneration);
-        ArgumentCaptor<Resource> resourceCaptor = ArgumentCaptor.forClass(Resource.class);
-        Resource generated = new Resource();
-        when(generalResourceGeneration.processResource(resourceCaptor.capture(), eq(request))).thenReturn(generated);
-
-        // When
-        Resource result = service.createGeneralResource(request);
-
-        // Then
-        assertThat(result).isSameAs(generated);
-        assertThat(resourceCaptor.getValue().getGroupPermissions()).isEmpty();
-    }
 }

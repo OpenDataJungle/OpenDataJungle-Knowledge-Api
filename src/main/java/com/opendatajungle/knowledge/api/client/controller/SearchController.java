@@ -32,7 +32,7 @@ public class SearchController {
     public List<SearchResponse> searchSemantic(@RequestBody SearchRequest request) {
         logger.info("Semantic search requested");
 
-        return vectorizedResourceService.searchSimilar(request.query(), request.limit(), request.minSimilarity(), request.resourceIds())
+        return vectorizedResourceService.currentUserSearchSimilar(request.query(), request.limit(), request.minSimilarity(), request.resourceIds())
                 .stream()
                 .map(SearchResponse::new)
                 .toList();

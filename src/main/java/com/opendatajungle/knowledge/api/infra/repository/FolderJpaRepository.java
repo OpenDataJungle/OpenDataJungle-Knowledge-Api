@@ -15,52 +15,63 @@ public interface FolderJpaRepository extends JpaRepository<FolderEntity, UUID> {
     boolean existsByCompletePath(String completePath);
     Optional<FolderEntity> findByCompletePath(String path);
 
+    @Query("SELECT f FROM FolderEntity f WHERE f.completePath LIKE :prefix ESCAPE '!'")
+    List<FolderEntity> findAllByCompletePathPrefix(@Param("prefix") String prefix);
+
     @Query(value = """
         SELECT f.*
         FROM knowledge.folder f
-        WHERE ( -- Security check: only return folders that the user has access to
-            f.created_by = :username
+        WHERE (
+            ((f.complete_path = :personalFolderPath
+                OR f.complete_path LIKE :personalFolderPath || '/%')
+                AND f.created_by_user_id = :userId)
             OR f.id IN (
                 SELECT fg.folder_id FROM knowledge.folder_group fg
-                INNER JOIN reference_data.group_users gu ON fg.group_id = gu.group_id
-                INNER JOIN reference_data.users u ON gu.user_id = u.id AND u.username = :username
+                INNER JOIN reference_data.group_users gu ON fg.group_id = gu.group_id AND gu.user_id = :userId
                 INNER JOIN reference_data.permissions p ON gu.permission_id = p.id AND p.can_read = true
             )
         )
         ORDER BY f.id
         """, nativeQuery = true)
-    List<FolderEntity> findAllWithAccessControl(@Param("username") String username);
+    List<FolderEntity> findAllWithAccessControl(@Param("userId") UUID userId,
+                                                @Param("personalFolderPath") String personalFolderPath);
 
     @Query(value = """
         SELECT f.*
         FROM knowledge.folder f
         WHERE f.id = :folderId
-        AND ( -- Security check: only return the folder if the user has read access to it
-            f.created_by = :username
+        AND (
+            ((f.complete_path = :personalFolderPath
+                OR f.complete_path LIKE :personalFolderPath || '/%')
+                AND f.created_by_user_id = :userId)
             OR f.id IN (
                 SELECT fg.folder_id FROM knowledge.folder_group fg
-                INNER JOIN reference_data.group_users gu ON fg.group_id = gu.group_id
-                INNER JOIN reference_data.users u ON gu.user_id = u.id AND u.username = :username
+                INNER JOIN reference_data.group_users gu ON fg.group_id = gu.group_id AND gu.user_id = :userId
                 INNER JOIN reference_data.permissions p ON gu.permission_id = p.id AND p.can_read = true
             )
         )
         """, nativeQuery = true)
-    Optional<FolderEntity> findByIdWithAccessControl(@Param("folderId") UUID folderId, @Param("username") String username);
+    Optional<FolderEntity> findByIdWithAccessControl(@Param("folderId") UUID folderId,
+                                                    @Param("userId") UUID userId,
+                                                    @Param("personalFolderPath") String personalFolderPath);
 
     @Query(value = """
         SELECT d.*
         FROM knowledge.folder d
         WHERE d.parent_id = :folderId
-        AND ( -- Security check: only return folders that the user has access to
-            d.created_by = :username
+        AND (
+            ((d.complete_path = :personalFolderPath
+                OR d.complete_path LIKE :personalFolderPath || '/%')
+                AND d.created_by_user_id = :userId)
             OR d.id IN (
                 SELECT fg.folder_id FROM knowledge.folder_group fg
-                INNER JOIN reference_data.group_users gu ON fg.group_id = gu.group_id
-                INNER JOIN reference_data.users u ON gu.user_id = u.id AND u.username = :username
+                INNER JOIN reference_data.group_users gu ON fg.group_id = gu.group_id AND gu.user_id = :userId
                 INNER JOIN reference_data.permissions p ON gu.permission_id = p.id AND p.can_read = true
             )
         )
         ORDER BY d.id
         """, nativeQuery = true)
-    List<FolderEntity> findAllChildrenWithAccessControl(@Param("folderId") UUID folderId, @Param("username") String username);
+    List<FolderEntity> findAllChildrenWithAccessControl(@Param("folderId") UUID folderId,
+                                                       @Param("userId") UUID userId,
+                                                       @Param("personalFolderPath") String personalFolderPath);
 }
