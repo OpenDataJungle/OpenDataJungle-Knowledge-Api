@@ -2,6 +2,7 @@ package com.opendatajungle.knowledge.api.client.config;
 
 import com.opendatajungle.commons.client.dto.GeneralResponseException;
 import com.opendatajungle.knowledge.api.business.exception.ContentDownloadException;
+import com.opendatajungle.knowledge.api.business.exception.ReferenceDataUnavailableException;
 import com.opendatajungle.knowledge.api.business.exception.HttpDownloadException;
 import com.opendatajungle.knowledge.api.business.exception.ResourceDeletionException;
 import com.opendatajungle.knowledge.api.business.exception.SemanticSearchException;
@@ -94,6 +95,19 @@ public class ApplicationExceptionHandler {
         GeneralResponseException response = new GeneralResponseException(
                 "HTTP_DOWNLOAD_ERROR",
                 "The remote content could not be downloaded",
+                buildPath(request),
+                null,
+                null
+        );
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(response);
+    }
+
+    @ExceptionHandler(ReferenceDataUnavailableException.class)
+    public ResponseEntity<GeneralResponseException> handleReferenceDataUnavailableException(ReferenceDataUnavailableException ex, HttpServletRequest request) {
+        logger.error("ReferenceDataUnavailableException: path={}, message={}", request.getRequestURI(), ex.getMessage(), ex);
+        GeneralResponseException response = new GeneralResponseException(
+                "REFERENCE_DATA_UNAVAILABLE",
+                "The reference-data service could not be reached",
                 buildPath(request),
                 null,
                 null

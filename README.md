@@ -71,6 +71,8 @@ This starts a PostgreSQL instance with the `pgvector` extension on port `5432`.
 
 ### Run the application
 
+Once the `reference_data` schema is in place:
+
 ```bash
 ./mvnw spring-boot:run
 ```
@@ -110,6 +112,14 @@ Configuration lives in `src/main/resources/application.yml` and is overridable v
 | `JPA_DDL_AUTO`                          | Hibernate DDL mode     | `none`                                              |
 | `JPA_SHOW_SQL` / `HIBERNATE_FORMAT_SQL` | Log/format SQL queries | `false`                                             |
 | `JPA_OPEN_IN_VIEW`                      | Open Session In View   | `false`                                             |
+
+#### Liquibase
+
+| Variable               | Description                                                                         | Default                                           |
+|------------------------|-------------------------------------------------------------------------------------|---------------------------------------------------|
+| `LIQUIBASE_ENABLED`    | Run the database migrations on startup                                              | `true`                                            |
+| `LIQUIBASE_CHANGE_LOG` | Changelog location                                                                  | `classpath:db/changelog/db.changelog-master.yaml` |
+| `LIQUIBASE_SCHEMA`     | Schema of the Liquibase tracking tables, created if missing; do not change it later | `knowledge`                                       |
 
 #### Embedding
 
@@ -156,11 +166,11 @@ Configuration lives in `src/main/resources/application.yml` and is overridable v
 Group membership and per-group permissions — used to authorize folder/resource creation and updates — are resolved by
 calling an external OpenDataJungle Reference Data API, not managed by this service.
 
-| Variable                                           | Description                                 | Default                        |
-|----------------------------------------------------|---------------------------------------------|--------------------------------|
-| `OPEN_DATA_JUNGLE_REFERENCE_DATA_API_BASE_URL`     | Base URL of the Reference Data API          | `http://localhost:8083/api/v1` |
-| `OPEN_DATA_JUNGLE_REFERENCE_DATA_API_USER_GROUPS`  | Path template to list a user's groups       | `/users/{userId}/groups`       |
-| `OPEN_DATA_JUNGLE_REFERENCE_DATA_API_USER_BY_NAME` | Path template to resolve a user by username | `/users/username/{username}`   |
+| Variable                                          | Description                           | Default                        |
+|---------------------------------------------------|---------------------------------------|--------------------------------|
+| `OPEN_DATA_JUNGLE_REFERENCE_DATA_API_BASE_URL`    | Base URL of the Reference Data API    | `http://localhost:8083/api/v1` |
+| `OPEN_DATA_JUNGLE_REFERENCE_DATA_API_USER_GROUPS` | Path template to list a user's groups | `/users/{userId}/groups`       |
+| `OPEN_DATA_JUNGLE_REFERENCE_DATA_API_USER_ME`     | Path to resolve the current user      | `/users/me`                    |
 
 #### Content download
 

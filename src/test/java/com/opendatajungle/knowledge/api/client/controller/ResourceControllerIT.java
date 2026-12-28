@@ -4,12 +4,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.opendatajungle.knowledge.api.business.model.ResourceStatus;
 import com.opendatajungle.knowledge.api.business.service.ContentDownloaderUseCase;
 import com.opendatajungle.knowledge.api.client.dto.CreateResourceRequest;
-import com.opendatajungle.knowledge.api.client.dto.ResourceGroupPermissionRequest;
 import com.opendatajungle.knowledge.api.client.dto.SearchRequest;
 import com.opendatajungle.knowledge.api.infra.repository.ReferenceDataRepository;
 import com.opendatajungle.knowledge.api.testconfig.TestDataLoader;
 import com.opendatajungle.knowledge.api.testconfig.TestcontainersConfiguration;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,7 +18,6 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -49,10 +48,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@WithMockUser
 @Transactional
 @Import(TestcontainersConfiguration.class)
 class ResourceControllerIT {
+    private static final UUID CURRENT_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final UUID ROOT_GROUP_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
     public static final String RESOURCES_PATH = "/api/v1/resources";
 
     @Autowired
@@ -74,6 +74,11 @@ class ResourceControllerIT {
 
     @BeforeEach
     void setUp() {
+        // The seeded reference-data user that owns ROOT and the test fixtures; the new
+        // created_by_user_id foreign key requires the caller to resolve to a real row.
+        when(referenceDataRepository.getCurrentUserId()).thenReturn(CURRENT_USER_ID);
+        when(referenceDataRepository.getGroupWriteAccess()).thenReturn(List.of(ROOT_GROUP_ID));
+
         testDataLoader.cleanDatabase();
         testDataLoader.loadTestDefaultData();
 
@@ -104,7 +109,13 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("findAll : Empty database lists no resources")
     void getAllResources_shouldReturnEmptyList_whenNoResources() throws Exception {
+        // Pre-Checks
+        mockMvc.perform(get(RESOURCES_PATH))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(greaterThan(0))));
+
         // Given
         testDataLoader.cleanDatabase();
 
@@ -178,9 +189,15 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("reprocessResource : Resource can be reprocessed")
     void reprocessResource_shouldReVectorizeResource_whenResourceExists() throws Exception {
         // Given
         String resourceId = "550e8400-e29b-41d4-a716-446655440000";
+
+        // Pre-Checks
+        mockMvc.perform(get(RESOURCES_PATH + "/" + resourceId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status", is("VECTORIZED")));
 
         // When & Then
         mockMvc.perform(post(RESOURCES_PATH + "/" + resourceId + "/reprocess"))
@@ -200,9 +217,14 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("deleteResource : Deleted resource is no longer found")
     void deleteResource_shouldDeleteExistingResource() throws Exception {
         // Given
         String resourceId = "550e8400-e29b-41d4-a716-446655440000";
+
+        // Pre-Checks
+        mockMvc.perform(get(RESOURCES_PATH + "/" + resourceId))
+                .andExpect(status().isOk());
 
         // When & Then
         mockMvc.perform(delete(RESOURCES_PATH + "/" + resourceId))
@@ -248,23 +270,43 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("renameResource : Resource is renamed")
     void renameResource_shouldUpdateName_whenResourceExists() throws Exception {
         // Given
         String resourceId = "550e8400-e29b-41d4-a716-446655440000";
         String newName = "updated-resource-name";
 
-        // When & Then
+        // Pre-Checks
+        mockMvc.perform(get(RESOURCES_PATH + "/" + resourceId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name", is("test")));
+
+        // When
         mockMvc.perform(patch(RESOURCES_PATH + "/" + resourceId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\": \"" + newName + "\"}"))
                 .andExpect(status().isOk());
+
+        // Then
+        mockMvc.perform(get(RESOURCES_PATH + "/" + resourceId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name", is(newName)));
     }
 
     @Test
+    @DisplayName("renameResource : Search reflects the new resource name")
     void renameResource_thenSemanticSearch_shouldReflectNewNameImmediately() throws Exception {
         // Given
         String resourceId = "550e8400-e29b-41d4-a716-446655440000";
         String newName = "renamed-before-search";
+        SearchRequest searchRequest = new SearchRequest("Java programming", 10, null, null);
+
+        // Pre-Checks
+        mockMvc.perform(post("/api/v1/search/semantic")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(searchRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.resource_id=='" + resourceId + "')].resource_name", hasItem("test")));
 
         // When renamed
         mockMvc.perform(patch(RESOURCES_PATH + "/" + resourceId)
@@ -273,7 +315,6 @@ class ResourceControllerIT {
                 .andExpect(status().isOk());
 
         // Then
-        SearchRequest searchRequest = new SearchRequest("Java programming", 10, null, null);
         mockMvc.perform(post("/api/v1/search/semantic")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(searchRequest)))
@@ -306,11 +347,17 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("createResource : Text resource is created and vectorized")
     void createResource_shouldCreateTextResource_whenValidRequest() throws Exception {
         // Given
         CreateResourceRequest request = new CreateResourceRequest(
                 "new-text-resource", "This is some text content to vectorize.", null,
-                "TEXT", "{\"key\":\"value\"}", null, null);
+                "TEXT", "{\"key\":\"value\"}", null);
+
+        // Pre-Checks
+        mockMvc.perform(get(RESOURCES_PATH + "/search").param("name", "new-text-resource"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
 
         // When & Then
         mockMvc.perform(post(RESOURCES_PATH)
@@ -324,7 +371,7 @@ class ResourceControllerIT {
                 .andExpect(jsonPath("$.status", is("VECTORIZED")))
                 .andExpect(jsonPath("$.source_type", is("TEXT")))
                 .andExpect(jsonPath("$.folder_id", notNullValue()))
-                .andExpect(jsonPath("$.created_by", is("anonymous")));
+                .andExpect(jsonPath("$.created_by_user_id", is(CURRENT_USER_ID.toString())));
 
         // Verify resource is retrievable
         mockMvc.perform(get(RESOURCES_PATH + "/search").param("name", "new-text-resource"))
@@ -333,11 +380,12 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("createResource : Missing source type defaults to text")
     void createResource_shouldUseDefaultSourceType_whenSourceTypeMissing() throws Exception {
         // Given
         CreateResourceRequest request = new CreateResourceRequest(
                 "default-source-type-resource", "Some content.", null,
-                null, null, null, null);
+                null, null, null);
 
         // When & Then
         mockMvc.perform(post(RESOURCES_PATH)
@@ -348,10 +396,11 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("createResource : Blank name returns 400")
     void createResource_shouldReturn400_whenNameIsBlank() throws Exception {
         // Given
         CreateResourceRequest request = new CreateResourceRequest(
-                "", "Some content.", null, "TEXT", null, null, null);
+                "", "Some content.", null, "TEXT", null, null);
 
         // When & Then
         mockMvc.perform(post(RESOURCES_PATH)
@@ -363,10 +412,11 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("createResource : Blank content returns 400")
     void createResource_shouldReturn400_whenContentIsBlank() throws Exception {
         // Given
         CreateResourceRequest request = new CreateResourceRequest(
-                "text-resource", "", null, "TEXT", null, null, null);
+                "text-resource", "", null, "TEXT", null, null);
 
         // When & Then
         mockMvc.perform(post(RESOURCES_PATH)
@@ -378,10 +428,11 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("createResource : Unsupported source type returns 400")
     void createResource_shouldReturn400_whenSourceTypeUnsupported() throws Exception {
         // Given
         CreateResourceRequest request = new CreateResourceRequest(
-                "unsupported-resource", "Some content.", null, "PDF", null, null, null);
+                "unsupported-resource", "Some content.", null, "PDF", null, null);
 
         // When & Then
         mockMvc.perform(post(RESOURCES_PATH)
@@ -392,11 +443,12 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("createResource : Unknown folder returns 404")
     void createResource_shouldReturn404_whenFolderNotExists() throws Exception {
         // Given
         UUID nonExistentFolderId = UUID.fromString("00000000-0000-0000-0000-000000000099");
         CreateResourceRequest request = new CreateResourceRequest(
-                "resource-in-missing-folder", "Some content.", null, "TEXT", null, nonExistentFolderId, null);
+                "resource-in-missing-folder", "Some content.", null, "TEXT", null, nonExistentFolderId);
 
         // When & Then
         mockMvc.perform(post(RESOURCES_PATH)
@@ -405,30 +457,16 @@ class ResourceControllerIT {
                 .andExpect(status().isNotFound());
     }
 
-    @Test
-    void createResource_shouldReturn400_whenGroupPermissionAccessDenied() throws Exception {
-        // Given
-        List<ResourceGroupPermissionRequest> groupPermissions = List.of(
-                new ResourceGroupPermissionRequest(UUID.randomUUID(), UUID.randomUUID()));
-        CreateResourceRequest request = new CreateResourceRequest(
-                "resource-with-denied-group", "Some content.", null, "TEXT", null, null, groupPermissions);
-
-        // When & Then
-        mockMvc.perform(post(RESOURCES_PATH)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code", is("RESOURCE_GROUP_ACCESS_DENIED")));
-    }
 
     @Test
+    @DisplayName("createResource : URL resource is created and vectorized")
     void createResource_shouldCreateUrlResource_whenValidRequest() throws Exception {
         // Given
         when(contentDownloaderUseCase.downloadContent(anyString()))
                 .thenReturn("Downloaded content for the URL resource.");
 
         CreateResourceRequest request = new CreateResourceRequest(
-                "url-resource", null, "https://laulem.com/doc", "URL", null, null, null);
+                "url-resource", null, "https://laulem.com/doc", "URL", null, null);
 
         // When & Then
         mockMvc.perform(post(RESOURCES_PATH)
@@ -441,10 +479,11 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("createResource : Blank URL returns 400")
     void createResource_shouldReturn400_whenUrlIsBlank() throws Exception {
         // Given
         CreateResourceRequest request = new CreateResourceRequest(
-                "url-resource", null, "", "URL", null, null, null);
+                "url-resource", null, "", "URL", null, null);
 
         // When & Then
         mockMvc.perform(post(RESOURCES_PATH)
@@ -502,11 +541,12 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("createResource : Resource is created in the given folder")
     void createResource_shouldUseSpecificFolder_whenFolderIdProvided() throws Exception {
         // Given
         UUID rootFolderId = UUID.fromString("00000000-0000-0000-0000-000000000001");
         CreateResourceRequest request = new CreateResourceRequest(
-                "resource-in-root-folder", "Some content.", null, "TEXT", null, rootFolderId, null);
+                "resource-in-root-folder", "Some content.", null, "TEXT", null, rootFolderId);
 
         // When & Then
         mockMvc.perform(post(RESOURCES_PATH)
@@ -516,34 +556,14 @@ class ResourceControllerIT {
                 .andExpect(jsonPath("$.folder_id", is(rootFolderId.toString())));
     }
 
-    @Test
-    void createResource_shouldCreateResource_whenGroupPermissionGranted() throws Exception {
-        // Given: the "root" group/permission seeded by init-reference-data.sql, so the
-        // resource_group_permission FK constraints resolve to real rows.
-        when(referenceDataRepository.hasGroupWriteAccess(any(), any())).thenReturn(true);
-        UUID groupId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        UUID permissionId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        List<ResourceGroupPermissionRequest> groupPermissions = List.of(
-                new ResourceGroupPermissionRequest(groupId, permissionId));
-        CreateResourceRequest request = new CreateResourceRequest(
-                "resource-with-granted-group", "Some content.", null, "TEXT", null, null, groupPermissions);
-
-        // When & Then
-        mockMvc.perform(post(RESOURCES_PATH)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.group_permissions", hasSize(1)))
-                .andExpect(jsonPath("$.group_permissions[0].group_id", is(groupId.toString())))
-                .andExpect(jsonPath("$.group_permissions[0].permission_id", is(permissionId.toString())));
-    }
 
     @Test
+    @DisplayName("createResource : New resource is searchable")
     void createResource_thenSemanticSearch_shouldFindNewlyVectorizedContent() throws Exception {
         // Given
         CreateResourceRequest request = new CreateResourceRequest(
                 "search-roundtrip-resource", "Unique searchable content about quantum computing.", null,
-                "TEXT", null, null, null);
+                "TEXT", null, null);
         String createResponse = mockMvc.perform(post(RESOURCES_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -564,10 +584,12 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("searchSemantic : Search is restricted to given resources")
     void semanticSearch_shouldRestrictResults_whenResourceIdsProvided() throws Exception {
-        // Given: two distinct resources sharing the same searchable phrase
+        // Given: two distinct resources sharing the same searchable topic. Their contents must
+        // differ: the search dedupes on content, which would drop one of them on its own.
         CreateResourceRequest requestA = new CreateResourceRequest(
-                "resource-a", "Shared topic content about deep sea exploration.", null, "TEXT", null, null, null);
+                "resource-a", "Shared topic content about deep sea exploration.", null, "TEXT", null, null);
         String responseA = mockMvc.perform(post(RESOURCES_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(requestA)))
@@ -576,13 +598,22 @@ class ResourceControllerIT {
         String resourceIdA = objectMapper.readTree(responseA).get("id").asText();
 
         CreateResourceRequest requestB = new CreateResourceRequest(
-                "resource-b", "Shared topic content about deep sea exploration.", null, "TEXT", null, null, null);
+                "resource-b", "Another report on deep sea exploration and its trenches.", null, "TEXT", null, null);
         String responseB = mockMvc.perform(post(RESOURCES_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(requestB)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         String resourceIdB = objectMapper.readTree(responseB).get("id").asText();
+
+        // Pre-Checks: both match equally well when the search is not restricted
+        SearchRequest unrestrictedSearch = new SearchRequest("deep sea exploration", 10, null, null);
+        mockMvc.perform(post("/api/v1/search/semantic")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(unrestrictedSearch)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.resource_id=='" + resourceIdA + "')]", hasSize(1)))
+                .andExpect(jsonPath("$[?(@.resource_id=='" + resourceIdB + "')]", hasSize(1)));
 
         // When: searching restricted to resource A's id only
         SearchRequest searchRequest = new SearchRequest(
@@ -621,16 +652,24 @@ class ResourceControllerIT {
     }
 
     @Test
+    @DisplayName("deleteResource : Deleted resource leaves search results")
     void deleteResource_shouldRemoveVectors_whenResourceIsDeleted() throws Exception {
         // Given
         String resourceId = "550e8400-e29b-41d4-a716-446655440000";
+        SearchRequest searchRequest = new SearchRequest("Java programming", 10, null, null);
+
+        // Pre-Checks
+        mockMvc.perform(post("/api/v1/search/semantic")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(searchRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.resource_id=='" + resourceId + "')]", hasSize(greaterThan(0))));
 
         // When
         mockMvc.perform(delete(RESOURCES_PATH + "/" + resourceId))
                 .andExpect(status().isOk());
 
         // Then: the resource's vectors must no longer be returned by semantic search
-        SearchRequest searchRequest = new SearchRequest("Java programming", 10, null, null);
         mockMvc.perform(post("/api/v1/search/semantic")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(searchRequest)))

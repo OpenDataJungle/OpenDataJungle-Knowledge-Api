@@ -21,6 +21,7 @@ import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.Set;
 import java.util.UUID;
 
@@ -45,8 +46,8 @@ public class FolderEntity {
     @Column(nullable = false, unique = true)
     private String completePath;
 
-    @Column(name = "created_by")
-    private String createdBy;
+    @Column(name = "created_by_user_id", nullable = false, updatable = false, columnDefinition = "UUID")
+    private UUID createdByUserId;
 
     @Column(name = "parent_id", columnDefinition = "UUID")
     private UUID parentId;
@@ -83,22 +84,15 @@ public class FolderEntity {
                 .path(folder.getPath())
                 .completePath(folder.getCompletePath())
                 .parentId(folder.getParentId())
-                .createdBy(folder.getCreatedBy())
+                .createdByUserId(folder.getCreatedByUserId())
                 .createdAt(folder.getCreatedAt())
                 .updatedAt(folder.getUpdatedAt())
                 .build();
     }
 
     public Folder toDomain() {
-        Folder folder = new Folder();
-        folder.setId(this.id);
-        folder.setName(this.name);
-        folder.setPath(this.path);
-        folder.setParentId(this.parentId);
-        folder.setCreatedBy(this.createdBy);
-        folder.setCreatedAt(this.createdAt);
-        folder.setUpdatedAt(this.updatedAt);
-        folder.setGroupIds(this.groups != null ? this.groups.stream().map(GroupEntity::getId).toList() : null);
-        return folder;
+        return new Folder(id, name, path, parentId,
+                groups != null ? groups.stream().map(GroupEntity::getId).toList() : Collections.emptyList(),
+                createdByUserId, createdAt, updatedAt);
     }
 }

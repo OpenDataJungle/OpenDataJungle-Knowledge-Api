@@ -2,11 +2,14 @@ package com.opendatajungle.knowledge.api.infra.repository;
 
 import com.opendatajungle.knowledge.api.business.exception.ResourceDeletionException;
 import com.opendatajungle.knowledge.api.business.exception.SemanticSearchException;
+import com.opendatajungle.knowledge.api.business.model.Folder;
 import com.opendatajungle.knowledge.api.business.model.PartialResource;
 import com.opendatajungle.knowledge.api.business.model.Resource;
 import com.opendatajungle.knowledge.api.business.model.ResourceStatus;
 import com.opendatajungle.knowledge.api.business.service.splitter.DocumentSplitter;
 import com.opendatajungle.knowledge.api.business.service.splitter.DocumentSplitterFactory;
+import com.opendatajungle.knowledge.api.business.service.ReferenceDataUseCase;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -37,6 +40,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -45,6 +49,8 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class VectorRepositoryAdapterTest {
+
+    private static final UUID ALICE_ID = UUID.fromString("a11ce000-0000-0000-0000-000000000001");
 
     @Mock
     private VectorStore vectorStore;
@@ -57,6 +63,9 @@ class VectorRepositoryAdapterTest {
 
     @Mock
     private DocumentSplitterFactory documentSplitterFactory;
+
+    @Mock
+    private ReferenceDataUseCase referenceDataUseCase;
 
     @Mock
     private DocumentSplitter documentSplitter;
@@ -87,36 +96,51 @@ class VectorRepositoryAdapterTest {
                 .containsEntry("chunk_type", "content");
     }
 
-    @Test
-    void searchSimilar_shouldWrapEmbeddingFailureInSemanticSearchException() {
-        // Given
-        when(embeddingModel.embed(anyString())).thenThrow(new RuntimeException("embedding service down"));
-
-        // When & Then
-        assertThatThrownBy(() -> adapter.searchSimilar("query", 5, 0.5, "alice", null))
-                .isInstanceOf(SemanticSearchException.class);
+    /** Stubs the caller's reference-data id -- the single value the access-control CTE binds. */
+    private void givenCurrentUser() {
+        lenient().when(referenceDataUseCase.getCurrentUserId()).thenReturn(ALICE_ID);
     }
 
     @Test
-    void searchSimilar_shouldWrapQueryFailureInSemanticSearchException() {
+    @DisplayName("currentUserSearchSimilar : Embedding failure surfaces as a search failure")
+    void currentUserSearchSimilar_shouldWrapEmbeddingFailureInSemanticSearchException() {
         // Given
+        givenCurrentUser();
+        when(embeddingModel.embed(anyString())).thenThrow(new RuntimeException("embedding service down"));
+
+        // When & Then
+        assertThatThrownBy(() -> adapter.currentUserSearchSimilar("query", 5, 0.5, null))
+                .isInstanceOf(SemanticSearchException.class)
+                .hasMessage("Semantic search failed")
+                .hasMessageNotContaining("embedding service down");
+    }
+
+    @Test
+    @DisplayName("currentUserSearchSimilar : Query failure surfaces as a search failure")
+    void currentUserSearchSimilar_shouldWrapQueryFailureInSemanticSearchException() {
+        // Given
+        givenCurrentUser();
         when(embeddingModel.embed(anyString())).thenReturn(new float[]{0.1f, 0.2f});
         when(jdbcTemplate.query(any(PreparedStatementCreator.class), any(RowMapper.class)))
                 .thenThrow(new RuntimeException("db down"));
 
         // When & Then
-        assertThatThrownBy(() -> adapter.searchSimilar("query", 5, 0.5, "alice", null))
-                .isInstanceOf(SemanticSearchException.class);
+        assertThatThrownBy(() -> adapter.currentUserSearchSimilar("query", 5, 0.5, null))
+                .isInstanceOf(SemanticSearchException.class)
+                .hasMessage("Semantic search failed")
+                .hasMessageNotContaining("db down");
     }
 
     @Test
-    void searchSimilar_shouldBindParametersInOrder_withoutResourceIdFilter() throws Exception {
+    @DisplayName("currentUserSearchSimilar : Access parameters are bound without id filter")
+    void currentUserSearchSimilar_shouldBindParametersInOrder_withoutResourceIdFilter() throws Exception {
         // Given
+        givenCurrentUser();
         when(embeddingModel.embed(anyString())).thenReturn(new float[]{0.1f, 0.2f});
         when(jdbcTemplate.query(any(PreparedStatementCreator.class), any(RowMapper.class))).thenReturn(List.of());
 
         // When
-        adapter.searchSimilar("query", 5, 0.5, "alice", null);
+        adapter.currentUserSearchSimilar("query", 5, 0.5, null);
 
         // Then
         ArgumentCaptor<PreparedStatementCreator> pscCaptor = ArgumentCaptor.forClass(PreparedStatementCreator.class);
@@ -128,26 +152,28 @@ class VectorRepositoryAdapterTest {
 
         pscCaptor.getValue().createPreparedStatement(connection);
 
-        verify(preparedStatement).setObject(1, "alice");
-        verify(preparedStatement).setObject(2, "alice");
-        verify(preparedStatement).setObject(3, "alice");
-        verify(preparedStatement).setObject(4, "alice");
+        verify(preparedStatement).setString(1, Folder.personalPathOf(ALICE_ID));
+        verify(preparedStatement).setString(2, Folder.personalPathOf(ALICE_ID));
+        verify(preparedStatement).setObject(3, ALICE_ID);
+        verify(preparedStatement).setObject(4, ALICE_ID);
         verify(preparedStatement, never()).setArray(anyInt(), any());
         verify(preparedStatement).setObject(eq(5), any(PGobject.class));
         verify(preparedStatement).setDouble(6, 0.5);
         verify(preparedStatement).setInt(7, 5);
-        verify(preparedStatement, times(5)).setObject(anyInt(), any());
+        verify(preparedStatement, times(3)).setObject(anyInt(), any());
     }
 
     @Test
-    void searchSimilar_shouldBindResourceIdArray_whenResourceIdsProvided() throws Exception {
+    @DisplayName("currentUserSearchSimilar : Id filter does not displace access parameters")
+    void currentUserSearchSimilar_shouldBindResourceIdArray_whenResourceIdsProvided() throws Exception {
         // Given
         UUID resourceId = UUID.randomUUID();
+        givenCurrentUser();
         when(embeddingModel.embed(anyString())).thenReturn(new float[]{0.1f, 0.2f});
         when(jdbcTemplate.query(any(PreparedStatementCreator.class), any(RowMapper.class))).thenReturn(List.of());
 
         // When
-        adapter.searchSimilar("query", 5, 0.5, "alice", List.of(resourceId));
+        adapter.currentUserSearchSimilar("query", 5, 0.5, List.of(resourceId));
 
         // Then
         ArgumentCaptor<PreparedStatementCreator> pscCaptor = ArgumentCaptor.forClass(PreparedStatementCreator.class);
@@ -161,20 +187,22 @@ class VectorRepositoryAdapterTest {
 
         pscCaptor.getValue().createPreparedStatement(connection);
 
-        verify(preparedStatement).setObject(1, "alice");
-        verify(preparedStatement).setObject(2, "alice");
-        verify(preparedStatement).setObject(3, "alice");
-        verify(preparedStatement).setObject(4, "alice");
+        verify(preparedStatement).setString(1, Folder.personalPathOf(ALICE_ID));
+        verify(preparedStatement).setString(2, Folder.personalPathOf(ALICE_ID));
+        verify(preparedStatement).setObject(3, ALICE_ID);
+        verify(preparedStatement).setObject(4, ALICE_ID);
         verify(preparedStatement).setArray(5, sqlArray);
         verify(preparedStatement).setObject(eq(6), any(PGobject.class));
         verify(preparedStatement).setDouble(7, 0.5);
         verify(preparedStatement).setInt(8, 5);
-        verify(preparedStatement, times(5)).setObject(anyInt(), any());
+        verify(preparedStatement, times(3)).setObject(anyInt(), any());
     }
 
     @Test
-    void searchSimilar_shouldMapResultSetRowsToPartialResource() throws Exception {
+    @DisplayName("currentUserSearchSimilar : Search hit is read from its row")
+    void currentUserSearchSimilar_shouldMapResultSetRowsToPartialResource() throws Exception {
         // Given
+        givenCurrentUser();
         when(embeddingModel.embed(anyString())).thenReturn(new float[]{0.1f, 0.2f});
         UUID vectorId = UUID.randomUUID();
         UUID resourceId = UUID.randomUUID();
@@ -199,7 +227,7 @@ class VectorRepositoryAdapterTest {
                 });
 
         // When
-        List<PartialResource> results = adapter.searchSimilar("query", 5, 0.5, "alice", null);
+        List<PartialResource> results = adapter.currentUserSearchSimilar("query", 5, 0.5, null);
 
         // Then
         assertThat(results).hasSize(1);

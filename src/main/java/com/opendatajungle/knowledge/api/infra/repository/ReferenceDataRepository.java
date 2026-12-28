@@ -1,13 +1,17 @@
 package com.opendatajungle.knowledge.api.infra.repository;
 
+import com.opendatajungle.commons.business.exception.AccessDeniedException;
 import com.opendatajungle.commons.business.service.AuthenticationUseCase;
+import com.opendatajungle.knowledge.api.business.exception.ReferenceDataUnavailableException;
 import com.opendatajungle.knowledge.api.infra.dto.GroupUserResponse;
+import com.opendatajungle.knowledge.api.infra.service.CurrentUserIdCache;
 import com.opendatajungle.knowledge.api.infra.dto.PaginatedResponse;
 import com.opendatajungle.knowledge.api.infra.dto.UserResponse;
 import com.opendatajungle.knowledge.api.infra.properties.OpenDataJungleReferenceDataApiProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Repository;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.util.List;
@@ -22,43 +26,21 @@ public class ReferenceDataRepository {
     private final RestClient restClient;
     private final OpenDataJungleReferenceDataApiProperties openDataJungleReferenceDataApiProperties;
     private final AuthenticationUseCase authenticationUseCase;
+    private final CurrentUserIdCache currentUserIdCache;
 
-    public ReferenceDataRepository(RestClient.Builder restClientBuilder, OpenDataJungleReferenceDataApiProperties openDataJungleReferenceDataApiProperties, AuthenticationUseCase authenticationUseCase) {
+    public ReferenceDataRepository(RestClient.Builder restClientBuilder, OpenDataJungleReferenceDataApiProperties openDataJungleReferenceDataApiProperties, AuthenticationUseCase authenticationUseCase, CurrentUserIdCache currentUserIdCache) {
         this.restClient = restClientBuilder.baseUrl(openDataJungleReferenceDataApiProperties.getBaseUrl()).build();
         this.openDataJungleReferenceDataApiProperties = openDataJungleReferenceDataApiProperties;
         this.authenticationUseCase = authenticationUseCase;
+        this.currentUserIdCache = currentUserIdCache;
     }
 
-    public boolean hasGroupWriteAccess(final List<UUID> groupIds, final String currentUser) {
-        UUID userId = this.getUserId(currentUser);
-        if (userId == null) {
-            return false;
-        }
-
-        try {
-            String bearerToken = authenticationUseCase.getToken().orElse("");
-
-            PaginatedResponse<GroupUserResponse> response = restClient.get()
-                    .uri(this.openDataJungleReferenceDataApiProperties.getUserGroupsByUserId(), userId)
-                    .header(AUTHORIZATION, BEARER + bearerToken)
-                    .retrieve()
-                    .body(new ParameterizedTypeReference<PaginatedResponse<GroupUserResponse>>() {
-                    });
-
-            return Optional.ofNullable(response).map(PaginatedResponse::content).orElse(List.of()).stream()
-                    .anyMatch(groupUser -> groupIds.contains(groupUser.getGroup().getId())
-                            && (groupUser.getPermission().getCanWrite() || groupUser.getPermission().getIsAdmin()));
-        } catch (Exception e) {
-            log.error("Error while checking group write access for user {}: {}", currentUser, e.getMessage(), e);
-            return false;
-        }
+    public boolean hasGroupWriteAccess(final List<UUID> groupIds) {
+        return getGroupWriteAccess().containsAll(groupIds);
     }
 
-    public List<UUID> getGroupWriteAccess(final String currentUser) {
-        UUID userId = this.getUserId(currentUser);
-        if (userId == null) {
-            return List.of();
-        }
+    public List<UUID> getGroupWriteAccess() {
+        UUID userId = getCurrentUserId();
 
         try {
             String bearerToken = authenticationUseCase.getToken().orElse("");
@@ -74,26 +56,40 @@ public class ReferenceDataRepository {
                     .filter(groupUser -> groupUser.getPermission().getCanWrite() || groupUser.getPermission().getIsAdmin())
                     .map(groupUser -> groupUser.getGroup().getId())
                     .toList();
-        } catch (Exception e) {
-            log.error("Error while getting group write access for user {}: {}", currentUser, e.getMessage(), e);
+        } catch (HttpClientErrorException e) {
+            log.error("Reference-data refused the group lookup for user {}: {}", userId, e.getMessage(), e);
             return List.of();
+        } catch (Exception e) {
+            log.error("Error while getting group write access for user {}: {}", userId, e.getMessage(), e);
+            throw new ReferenceDataUnavailableException(e);
         }
     }
 
-    private UUID getUserId(final String currentUser) {
+    public UUID getCurrentUserId() {
+        return currentUserIdCache.get(this::fetchCurrentUserId);
+    }
+
+    private UUID fetchCurrentUserId() {
+        UserResponse userResponse;
         try {
             String bearerToken = authenticationUseCase.getToken().orElse("");
 
-            UserResponse userResponse = restClient.get()
-                    .uri(this.openDataJungleReferenceDataApiProperties.getUserByUsername(), currentUser)
+            userResponse = restClient.post()
+                    .uri(this.openDataJungleReferenceDataApiProperties.getUserMe())
                     .header(AUTHORIZATION, BEARER + bearerToken)
                     .retrieve()
                     .body(UserResponse.class);
-
-            return userResponse != null ? userResponse.getId() : null;
+        } catch (HttpClientErrorException e) {
+            log.error("Reference-data refused the current user lookup: {}", e.getMessage(), e);
+            throw new AccessDeniedException("Could not resolve the current user against the reference-data service");
         } catch (Exception e) {
-            log.error("Error while getting user ID for user {}: {}", currentUser, e.getMessage(), e);
-            return null;
+            log.error("Error while getting current user ID: {}", e.getMessage(), e);
+            throw new ReferenceDataUnavailableException(e);
         }
+
+        if (userResponse == null || userResponse.getId() == null) {
+            throw new AccessDeniedException("The reference-data service returned no identity for the current user");
+        }
+        return userResponse.getId();
     }
 }

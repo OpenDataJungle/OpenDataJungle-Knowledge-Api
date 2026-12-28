@@ -230,12 +230,6 @@
                   "file" : {
                     "type" : "string",
                     "format" : "binary"
-                  },
-                  "group_permissions" : {
-                    "type" : "array",
-                    "items" : {
-                      "$ref" : "#/components/schemas/ResourceGroupPermissionRequest"
-                    }
                   }
                 },
                 "required" : [ "file" ]
@@ -566,8 +560,9 @@
               "format" : "uuid"
             }
           },
-          "createdBy" : {
-            "type" : "string"
+          "createdByUserId" : {
+            "type" : "string",
+            "format" : "uuid"
           },
           "createdAt" : {
             "type" : "string",
@@ -660,39 +655,6 @@
           "folder_id" : {
             "type" : "string",
             "format" : "uuid"
-          },
-          "group_permissions" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/ResourceGroupPermissionRequest"
-            }
-          }
-        }
-      },
-      "ResourceGroupPermissionRequest" : {
-        "type" : "object",
-        "properties" : {
-          "group_id" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "permission_id" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        },
-        "required" : [ "group_id", "permission_id" ]
-      },
-      "ResourceGroupPermissionResponse" : {
-        "type" : "object",
-        "properties" : {
-          "group_id" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "permission_id" : {
-            "type" : "string",
-            "format" : "uuid"
           }
         }
       },
@@ -726,18 +688,13 @@
             "type" : "integer",
             "format" : "int64"
           },
-          "created_by" : {
-            "type" : "string"
+          "created_by_user_id" : {
+            "type" : "string",
+            "format" : "uuid"
           },
           "folder_id" : {
             "type" : "string",
             "format" : "uuid"
-          },
-          "group_permissions" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/ResourceGroupPermissionResponse"
-            }
           },
           "created_at" : {
             "type" : "string",

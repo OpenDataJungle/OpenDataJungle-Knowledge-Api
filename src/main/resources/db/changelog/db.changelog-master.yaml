@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - include:
+      file: changes/000-schema-and-extensions.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/001-knowledge-baseline.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/002-default-data.sql
+      relativeToChangelogFile: true

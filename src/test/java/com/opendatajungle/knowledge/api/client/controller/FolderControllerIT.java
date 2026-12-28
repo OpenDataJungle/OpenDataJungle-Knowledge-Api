@@ -8,6 +8,7 @@ import com.opendatajungle.knowledge.api.infra.repository.ReferenceDataRepository
 import com.opendatajungle.knowledge.api.testconfig.TestDataLoader;
 import com.opendatajungle.knowledge.api.testconfig.TestcontainersConfiguration;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,7 +16,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
-import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -45,10 +45,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
-@WithMockUser
 @Transactional
 @Import(TestcontainersConfiguration.class)
 class FolderControllerIT {
+    private static final UUID CURRENT_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final UUID ROOT_GROUP_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
     public static final String FOLDERS_PATH = "/api/v1/folders";
     public static final String RESOURCES_PATH = "/api/v1/resources";
     public static final String ROOT_FOLDER_ID = "00000000-0000-0000-0000-000000000001";
@@ -69,6 +70,11 @@ class FolderControllerIT {
 
     @BeforeEach
     void setUp() {
+        // The seeded reference-data user that owns ROOT and the test fixtures; the new
+        // created_by_user_id foreign key requires the caller to resolve to a real row.
+        when(referenceDataRepository.getCurrentUserId()).thenReturn(CURRENT_USER_ID);
+        when(referenceDataRepository.getGroupWriteAccess()).thenReturn(List.of(ROOT_GROUP_ID));
+
         testDataLoader.cleanDatabase();
 
         when(embeddingModel.embed(anyString())).thenReturn(testDataLoader.createDefaultEmbeddingFloatVector());
@@ -82,9 +88,10 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("create : Folder creation returns parent and creator")
     void create_shouldCreateFolder_whenValidRequest() throws Exception {
         // Given
-        FolderRequest request = new FolderRequest("subfolder", "ROOT", null);
+        FolderRequest request = new FolderRequest("subfolder", "/", null);
 
         // When & Then
         mockMvc.perform(post(FOLDERS_PATH)
@@ -94,16 +101,17 @@ class FolderControllerIT {
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.id", notNullValue()))
                 .andExpect(jsonPath("$.name", is("subfolder")))
-                .andExpect(jsonPath("$.path", is("ROOT")))
-                .andExpect(jsonPath("$.completePath", is("ROOT/subfolder")))
+                .andExpect(jsonPath("$.path", is("/")))
+                .andExpect(jsonPath("$.completePath", is("/subfolder")))
                 .andExpect(jsonPath("$.parentId", is(ROOT_FOLDER_ID)))
-                .andExpect(jsonPath("$.createdBy", is("anonymous")));
+                .andExpect(jsonPath("$.createdByUserId", is(CURRENT_USER_ID.toString())));
     }
 
     @Test
+    @DisplayName("create : Creation with a blank name returns 400")
     void create_shouldReturn400_whenNameIsBlank() throws Exception {
         // Given
-        FolderRequest request = new FolderRequest("", "ROOT", null);
+        FolderRequest request = new FolderRequest("", "/", null);
 
         // When & Then
         mockMvc.perform(post(FOLDERS_PATH)
@@ -114,22 +122,23 @@ class FolderControllerIT {
     }
 
     @Test
-    void create_shouldReturn400_whenParentPathNotFound() throws Exception {
+    @DisplayName("create : Creation under unknown parent returns 404")
+    void create_shouldReturn404_whenParentPathNotFound() throws Exception {
         // Given
-        FolderRequest request = new FolderRequest("subfolder", "ROOT/missing-parent", null);
+        FolderRequest request = new FolderRequest("subfolder", "/missing-parent", null);
 
         // When & Then
         mockMvc.perform(post(FOLDERS_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code", is("FOLDER_PARENT_NOT_FOUND")));
+                .andExpect(status().isNotFound());
     }
 
     @Test
+    @DisplayName("create : Duplicate path creation returns 400")
     void create_shouldReturn400_whenPathAlreadyExists() throws Exception {
         // Given
-        FolderRequest request = new FolderRequest("subfolder", "ROOT", null);
+        FolderRequest request = new FolderRequest("subfolder", "/", null);
         mockMvc.perform(post(FOLDERS_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -144,9 +153,10 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("create : Creation with unwritable group returns 400")
     void create_shouldReturn400_whenGroupAccessDenied() throws Exception {
         // Given
-        FolderRequest request = new FolderRequest("subfolder", "ROOT", List.of(UUID.randomUUID()));
+        FolderRequest request = new FolderRequest("subfolder", "/", List.of(UUID.randomUUID()));
 
         // When & Then
         mockMvc.perform(post(FOLDERS_PATH)
@@ -157,12 +167,13 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("create : Creation with writable group keeps it")
     void create_shouldCreateFolder_whenGroupAccessGranted() throws Exception {
         // Given: the "root" group seeded by init-reference-data.sql, so the folder_group FK
         // constraint resolves to a real row.
-        when(referenceDataRepository.hasGroupWriteAccess(any(), any())).thenReturn(true);
+        when(referenceDataRepository.hasGroupWriteAccess(any())).thenReturn(true);
         UUID groupId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        FolderRequest request = new FolderRequest("subfolder", "ROOT", List.of(groupId));
+        FolderRequest request = new FolderRequest("subfolder", "/", List.of(groupId));
 
         // When & Then
         mockMvc.perform(post(FOLDERS_PATH)
@@ -183,12 +194,13 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("getMyDefaultFolder : Personal folder is named after the user")
     void getMyDefaultFolder_shouldCreateAndReturnUserFolder() throws Exception {
         // When & Then
         mockMvc.perform(post(FOLDERS_PATH + "/me"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name", is("anonymous")))
-                .andExpect(jsonPath("$.completePath", is("ROOT/USERS/anonymous")));
+                .andExpect(jsonPath("$.name", is(CURRENT_USER_ID.toString())))
+                .andExpect(jsonPath("$.completePath", is("/Users/" + CURRENT_USER_ID)));
     }
 
     @Test
@@ -210,13 +222,14 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("getById : Folder is read by id")
     void getById_shouldReturnFolder_whenExists() throws Exception {
         // When & Then
         mockMvc.perform(get(FOLDERS_PATH + "/" + ROOT_FOLDER_ID))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id", is(ROOT_FOLDER_ID)))
-                .andExpect(jsonPath("$.name", is("Root Folder")))
-                .andExpect(jsonPath("$.path", is("ROOT")));
+                .andExpect(jsonPath("$.name", is("")))
+                .andExpect(jsonPath("$.path", is("/")));
     }
 
     @Test
@@ -230,9 +243,16 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("findAllChildren : Direct children are listed")
     void findAllChildren_shouldReturnDirectChildren() throws Exception {
         // Given
-        FolderRequest childRequest = new FolderRequest("child", "ROOT", null);
+        FolderRequest childRequest = new FolderRequest("child", "/", null);
+
+        // Pre-Checks
+        mockMvc.perform(get(FOLDERS_PATH + "/" + ROOT_FOLDER_ID + "/children"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+
         mockMvc.perform(post(FOLDERS_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(childRequest)))
@@ -264,9 +284,10 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("update : Folder is renamed")
     void update_shouldUpdateFolder_whenValidRequest() throws Exception {
         // Given
-        FolderRequest createRequest = new FolderRequest("subfolder", "ROOT", null);
+        FolderRequest createRequest = new FolderRequest("subfolder", "/", null);
         String response = mockMvc.perform(post(FOLDERS_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(createRequest)))
@@ -274,7 +295,7 @@ class FolderControllerIT {
                 .andReturn().getResponse().getContentAsString();
         String folderId = objectMapper.readTree(response).get("id").asText();
 
-        FolderRequest updateRequest = new FolderRequest("renamed-subfolder", "ROOT", null);
+        FolderRequest updateRequest = new FolderRequest("renamed-subfolder", "/", null);
 
         // When & Then
         mockMvc.perform(put(FOLDERS_PATH + "/" + folderId)
@@ -282,13 +303,46 @@ class FolderControllerIT {
                         .content(objectMapper.writeValueAsString(updateRequest)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name", is("renamed-subfolder")))
-                .andExpect(jsonPath("$.completePath", is("ROOT/renamed-subfolder")));
+                .andExpect(jsonPath("$.completePath", is("/renamed-subfolder")));
     }
 
     @Test
+    @DisplayName("update : Rename relocates descendants only")
+    void update_shouldRelocateDescendantsOnly_whenRenamed() throws Exception {
+        // Given: a sibling whose name starts like the renamed folder
+        String docsId = createFolder("docs", "/");
+        String childId = createFolder("child", "/docs");
+        String grandchildId = createFolder("grandchild", "/docs/child");
+        String siblingId = createFolder("docs-archive", "/");
+
+        // Pre-Checks
+        assertCompletePath(childId, "/docs/child");
+        assertCompletePath(grandchildId, "/docs/child/grandchild");
+        assertCompletePath(siblingId, "/docs-archive");
+
+        // When
+        mockMvc.perform(put(FOLDERS_PATH + "/" + docsId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new FolderRequest("renamed", "/", null))))
+                .andExpect(status().isOk());
+
+        // Then
+        assertCompletePath(childId, "/renamed/child");
+        assertCompletePath(grandchildId, "/renamed/child/grandchild");
+        assertCompletePath(siblingId, "/docs-archive");
+    }
+
+    private void assertCompletePath(String folderId, String expected) throws Exception {
+        mockMvc.perform(get(FOLDERS_PATH + "/" + folderId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.completePath", is(expected)));
+    }
+
+    @Test
+    @DisplayName("update : Update with a blank name returns 400")
     void update_shouldReturn400_whenNameIsBlank() throws Exception {
         // Given
-        FolderRequest updateRequest = new FolderRequest("", "ROOT", null);
+        FolderRequest updateRequest = new FolderRequest("", "/", null);
 
         // When & Then
         mockMvc.perform(put(FOLDERS_PATH + "/" + ROOT_FOLDER_ID)
@@ -299,10 +353,11 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("update : Updating a missing folder returns 404")
     void update_shouldReturn404_whenFolderNotExists() throws Exception {
         // Given
         String nonExistentId = UUID.randomUUID().toString();
-        FolderRequest updateRequest = new FolderRequest("new-name", "ROOT", null);
+        FolderRequest updateRequest = new FolderRequest("new-name", "/", null);
 
         // When & Then
         mockMvc.perform(put(FOLDERS_PATH + "/" + nonExistentId)
@@ -312,15 +367,16 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("update : Update onto an existing path returns 400")
     void update_shouldReturn400_whenPathAlreadyExists() throws Exception {
         // Given
-        FolderRequest firstRequest = new FolderRequest("first-folder", "ROOT", null);
+        FolderRequest firstRequest = new FolderRequest("first-folder", "/", null);
         mockMvc.perform(post(FOLDERS_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(firstRequest)))
                 .andExpect(status().isCreated());
 
-        FolderRequest secondRequest = new FolderRequest("second-folder", "ROOT", null);
+        FolderRequest secondRequest = new FolderRequest("second-folder", "/", null);
         String response = mockMvc.perform(post(FOLDERS_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(secondRequest)))
@@ -328,7 +384,7 @@ class FolderControllerIT {
                 .andReturn().getResponse().getContentAsString();
         String secondFolderId = objectMapper.readTree(response).get("id").asText();
 
-        FolderRequest conflictingUpdate = new FolderRequest("first-folder", "ROOT", null);
+        FolderRequest conflictingUpdate = new FolderRequest("first-folder", "/", null);
 
         // When & Then
         mockMvc.perform(put(FOLDERS_PATH + "/" + secondFolderId)
@@ -339,15 +395,20 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("delete : Deleted folder is no longer found")
     void delete_shouldDeleteFolder_whenExists() throws Exception {
         // Given
-        FolderRequest createRequest = new FolderRequest("to-delete", "ROOT", null);
+        FolderRequest createRequest = new FolderRequest("to-delete", "/", null);
         String response = mockMvc.perform(post(FOLDERS_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(createRequest)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         String folderId = objectMapper.readTree(response).get("id").asText();
+
+        // Pre-Checks
+        mockMvc.perform(get(FOLDERS_PATH + "/" + folderId))
+                .andExpect(status().isOk());
 
         // When & Then
         mockMvc.perform(delete(FOLDERS_PATH + "/" + folderId))
@@ -368,9 +429,10 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("delete : Folder deletion removes its resources")
     void delete_shouldCascadeDeleteResources_whenFolderContainsResources() throws Exception {
         // Given: a folder containing a vectorized resource
-        FolderRequest folderRequest = new FolderRequest("folder-with-resource", "ROOT", null);
+        FolderRequest folderRequest = new FolderRequest("folder-with-resource", "/", null);
         String folderResponse = mockMvc.perform(post(FOLDERS_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(folderRequest)))
@@ -379,13 +441,17 @@ class FolderControllerIT {
         String folderId = objectMapper.readTree(folderResponse).get("id").asText();
 
         CreateResourceRequest resourceRequest = new CreateResourceRequest(
-                "resource-in-folder", "Some content.", null, "TEXT", null, UUID.fromString(folderId), null);
+                "resource-in-folder", "Some content.", null, "TEXT", null, UUID.fromString(folderId));
         String resourceResponse = mockMvc.perform(post(RESOURCES_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(resourceRequest)))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
         String resourceId = objectMapper.readTree(resourceResponse).get("id").asText();
+
+        // Pre-Checks
+        mockMvc.perform(get(FOLDERS_PATH + "/" + folderId)).andExpect(status().isOk());
+        mockMvc.perform(get(RESOURCES_PATH + "/" + resourceId)).andExpect(status().isOk());
 
         // When: the folder is deleted
         mockMvc.perform(delete(FOLDERS_PATH + "/" + folderId))
@@ -397,9 +463,50 @@ class FolderControllerIT {
     }
 
     @Test
+    @DisplayName("delete : Folder deletion cascades to the subtree")
+    void delete_shouldCascadeDeleteSubfoldersAndTheirResources() throws Exception {
+        // Given: /parent-to-delete/child/grandchild, with a resource in the deepest folder
+        String parentId = createFolder("parent-to-delete", "/");
+        String childId = createFolder("child", "/parent-to-delete");
+        String grandchildId = createFolder("grandchild", "/parent-to-delete/child");
+        CreateResourceRequest resourceRequest = new CreateResourceRequest(
+                "deep-resource", "Some content.", null, "TEXT", null, UUID.fromString(grandchildId));
+        String resourceResponse = mockMvc.perform(post(RESOURCES_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(resourceRequest)))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        String resourceId = objectMapper.readTree(resourceResponse).get("id").asText();
+
+        // Pre-Checks
+        mockMvc.perform(get(FOLDERS_PATH + "/" + childId)).andExpect(status().isOk());
+        mockMvc.perform(get(FOLDERS_PATH + "/" + grandchildId)).andExpect(status().isOk());
+        mockMvc.perform(get(RESOURCES_PATH + "/" + resourceId)).andExpect(status().isOk());
+
+        // When
+        mockMvc.perform(delete(FOLDERS_PATH + "/" + parentId))
+                .andExpect(status().isOk());
+
+        // Then
+        mockMvc.perform(get(FOLDERS_PATH + "/" + childId)).andExpect(status().isNotFound());
+        mockMvc.perform(get(FOLDERS_PATH + "/" + grandchildId)).andExpect(status().isNotFound());
+        mockMvc.perform(get(RESOURCES_PATH + "/" + resourceId)).andExpect(status().isNotFound());
+    }
+
+    private String createFolder(String name, String path) throws Exception {
+        String response = mockMvc.perform(post(FOLDERS_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new FolderRequest(name, path, null))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(response).get("id").asText();
+    }
+
+    @Test
+    @DisplayName("delete : Cascaded resources leave search results")
     void delete_thenSemanticSearch_shouldNotReturnCascadedResource() throws Exception {
         // Given: a folder containing a vectorized resource
-        FolderRequest folderRequest = new FolderRequest("folder-with-searchable-resource", "ROOT", null);
+        FolderRequest folderRequest = new FolderRequest("folder-with-searchable-resource", "/", null);
         String folderResponse = mockMvc.perform(post(FOLDERS_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(folderRequest)))
@@ -409,7 +516,7 @@ class FolderControllerIT {
 
         CreateResourceRequest resourceRequest = new CreateResourceRequest(
                 "resource-to-be-cascaded", "Unique cascaded content about volcanoes.", null, "TEXT", null,
-                UUID.fromString(folderId), null);
+                UUID.fromString(folderId));
         String resourceResponse = mockMvc.perform(post(RESOURCES_PATH)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(resourceRequest)))
@@ -417,13 +524,20 @@ class FolderControllerIT {
                 .andReturn().getResponse().getContentAsString();
         String resourceId = objectMapper.readTree(resourceResponse).get("id").asText();
 
+        // Pre-Checks: the vectors are searchable while the folder is still there
+        SearchRequest searchRequest = new SearchRequest("volcanoes", 10, null, null);
+        mockMvc.perform(post("/api/v1/search/semantic")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(searchRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.resource_id=='" + resourceId + "')]", hasSize(1)));
+
         // When: the folder is deleted, then immediately searched within the same request cycle
         mockMvc.perform(delete(FOLDERS_PATH + "/" + folderId))
                 .andExpect(status().isOk());
 
         // Then: semantic search — a raw-JDBC read, unlike GET /resources/{id} — must no longer see
         // the cascaded resource's vectors, not a stale row left over from before the cascade fired
-        SearchRequest searchRequest = new SearchRequest("volcanoes", 10, null, null);
         mockMvc.perform(post("/api/v1/search/semantic")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(searchRequest)))

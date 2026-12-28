@@ -1,7 +1,6 @@
 package com.opendatajungle.knowledge.api.client.controller;
 
 import com.opendatajungle.knowledge.api.business.model.Folder;
-import com.opendatajungle.commons.business.service.AuthenticationUseCase;
 import com.opendatajungle.knowledge.api.business.service.FolderUseCase;
 import com.opendatajungle.knowledge.api.client.dto.FolderRequest;
 import com.opendatajungle.knowledge.api.client.dto.FolderResponse;
@@ -26,20 +25,18 @@ import java.util.UUID;
 @RequestMapping("/api/v1/folders")
 public class FolderController {
     private final FolderUseCase folderUseCase;
-    private final AuthenticationUseCase authenticationUseCase;
 
-    public FolderController(FolderUseCase folderUseCase, AuthenticationUseCase authenticationUseCase) {
+    public FolderController(FolderUseCase folderUseCase) {
         this.folderUseCase = folderUseCase;
-        this.authenticationUseCase = authenticationUseCase;
     }
 
     @PostMapping
     @PreAuthorize(SecurityExpressions.FOLDERS_WRITE)
     @ResponseStatus(HttpStatus.CREATED)
     public FolderResponse create(@Valid @RequestBody FolderRequest request) {
-        Folder folder = new Folder(request.name(), request.path(), request.groupIds(), authenticationUseCase.getCurrentUser());
+        Folder folder = new Folder(request.name(), request.path(), request.groupIds(), null);
         Folder created = folderUseCase.create(folder);
-        return toResponse(created);
+        return FolderResponse.toResponse(created);
     }
 
     @GetMapping
@@ -47,61 +44,48 @@ public class FolderController {
     public List<FolderResponse> listAll() {
         List<Folder> folders = folderUseCase.listAll();
         return folders.stream()
-                .map(this::toResponse)
+                .map(FolderResponse::toResponse)
                 .toList();
     }
 
+    /**
+     * Returns the caller's own personal folder, creating it on the first call.
+     * <p>
+     * The read scope is deliberate, even though this endpoint can write: the only write it performs is the lazy
+     * creation of the caller's own, empty personal folder, which no other user can reach.
+     */
     @PostMapping("/me")
     @PreAuthorize(SecurityExpressions.FOLDERS_READ)
     public FolderResponse getMyDefaultFolder() {
         Folder folder = folderUseCase.getOrCreateDefaultFolder();
-        return toResponse(folder);
+        return FolderResponse.toResponse(folder);
     }
 
     @GetMapping("/{id}")
     @PreAuthorize(SecurityExpressions.FOLDERS_READ)
     public FolderResponse getById(@PathVariable UUID id) {
-        return toResponse(folderUseCase.getById(id));
+        return FolderResponse.toResponse(folderUseCase.getById(id));
     }
 
     @GetMapping("/{id}/children")
     @PreAuthorize(SecurityExpressions.FOLDERS_READ)
     public List<FolderResponse> findAllChildren(@PathVariable UUID id) {
         return folderUseCase.findAllChildren(id).stream()
-                .map(this::toResponse)
+                .map(FolderResponse::toResponse)
                 .toList();
     }
 
     @PutMapping("/{id}")
     @PreAuthorize(SecurityExpressions.FOLDERS_WRITE)
     public FolderResponse update(@PathVariable UUID id, @Valid @RequestBody FolderRequest request) {
-        Folder folder = new Folder();
-        folder.setName(request.name());
-        folder.setPath(request.path());
-        folder.setGroupIds(request.groupIds());
-        folder.setId(id);
-
+        Folder folder = new Folder(id, request.name(), request.path(), request.groupIds(), null);
         Folder updated = folderUseCase.update(folder);
-        return toResponse(updated);
+        return FolderResponse.toResponse(updated);
     }
 
     @DeleteMapping("/{id}")
     @PreAuthorize(SecurityExpressions.FOLDERS_DELETE)
     public void delete(@PathVariable UUID id) {
         folderUseCase.delete(id);
-    }
-
-    private FolderResponse toResponse(Folder folder) {
-        return new FolderResponse(
-                folder.getId(),
-                folder.getName(),
-                folder.getPath(),
-                folder.getCompletePath(),
-                folder.getParentId(),
-                folder.getGroupIds(),
-                folder.getCreatedBy(),
-                folder.getCreatedAt(),
-                folder.getUpdatedAt()
-        );
     }
 }

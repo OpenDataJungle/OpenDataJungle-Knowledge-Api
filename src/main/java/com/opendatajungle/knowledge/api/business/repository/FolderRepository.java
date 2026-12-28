@@ -10,6 +10,8 @@ public interface FolderRepository {
 
     Folder save(Folder folder);
 
+    Folder saveWithDescendants(Folder folder, List<Folder> descendants);
+
     Optional<Folder> findById(UUID id);
 
     Optional<Folder> findByCompletePath(String completePath);
@@ -21,6 +23,8 @@ public interface FolderRepository {
     boolean existsByCompletePath(String completePath);
 
     List<Folder> findAllWithAccessControl();
+
+    List<Folder> findAllDescendants(String completePath);
 
     List<Folder> findAllChildrenWithAccessControl(UUID folderId);
 

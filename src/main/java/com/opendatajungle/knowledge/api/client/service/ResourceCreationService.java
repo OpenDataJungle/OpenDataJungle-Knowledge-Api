@@ -2,10 +2,7 @@ package com.opendatajungle.knowledge.api.client.service;
 
 import com.opendatajungle.commons.business.exception.ParamException;
 import com.opendatajungle.knowledge.api.business.model.Resource;
-import com.opendatajungle.knowledge.api.business.model.ResourceGroupPermission;
-import com.opendatajungle.commons.business.service.AuthenticationUseCase;
 import com.opendatajungle.knowledge.api.client.dto.CreateResourceRequest;
-import com.opendatajungle.knowledge.api.client.dto.ResourceGroupPermissionRequest;
 import com.opendatajungle.knowledge.api.client.service.resource.files.FileResourceGenerationFactory;
 import com.opendatajungle.knowledge.api.client.service.resource.general.GeneralResourceGenerationFactory;
 import org.springframework.stereotype.Service;
@@ -13,10 +10,6 @@ import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.util.Collections;
-import java.util.List;
-import java.util.Objects;
-import java.util.Optional;
 
 @Service
 public class ResourceCreationService {
@@ -24,14 +17,11 @@ public class ResourceCreationService {
 
     private final GeneralResourceGenerationFactory generalFactory;
     private final FileResourceGenerationFactory fileFactory;
-    private final AuthenticationUseCase authenticationUseCase;
 
     public ResourceCreationService(GeneralResourceGenerationFactory generalFactory,
-                                   FileResourceGenerationFactory fileFactory,
-                                   AuthenticationUseCase authenticationUseCase) {
+                                   FileResourceGenerationFactory fileFactory) {
         this.generalFactory = generalFactory;
         this.fileFactory = fileFactory;
-        this.authenticationUseCase = authenticationUseCase;
     }
 
     public Resource createGeneralResource(CreateResourceRequest request) throws IOException {
@@ -57,16 +47,8 @@ public class ResourceCreationService {
         Resource resource = new Resource();
         resource.setName(request.name());
         resource.setMetadata(request.metadata());
-        resource.setCreatedBy(authenticationUseCase.getCurrentUser());
-        resource.setGroupPermissions(toGroupPermissions(request.groupPermissions()));
         return resource;
     }
 
-    private List<ResourceGroupPermission> toGroupPermissions(List<ResourceGroupPermissionRequest> groupPermissions) {
-        return Optional.ofNullable(groupPermissions).orElse(Collections.emptyList()).stream()
-                .filter(Objects::nonNull)
-                .map(groupPermission -> new ResourceGroupPermission(groupPermission.groupId(), groupPermission.permissionId()))
-                .toList();
-    }
 }
 

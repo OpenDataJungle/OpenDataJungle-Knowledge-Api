@@ -1,12 +1,12 @@
 package com.opendatajungle.knowledge.api.infra.repository;
 
 import com.opendatajungle.commons.business.exception.NotFoundException;
+import com.opendatajungle.knowledge.api.business.model.Folder;
 import com.opendatajungle.knowledge.api.business.model.Resource;
-import com.opendatajungle.knowledge.api.business.model.ResourceGroupPermission;
 import com.opendatajungle.knowledge.api.business.model.ResourceStatus;
-import com.opendatajungle.commons.business.service.AuthenticationUseCase;
+import com.opendatajungle.knowledge.api.business.service.ReferenceDataUseCase;
 import com.opendatajungle.knowledge.api.infra.entity.ResourceEntity;
-import com.opendatajungle.knowledge.api.infra.entity.ResourceGroupPermissionEntity;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -21,27 +21,31 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class ResourceRepositoryAdapterTest {
 
+    private static final UUID ALICE_ID = UUID.fromString("a11ce000-0000-0000-0000-000000000001");
+    private static final String ALICE_PERSONAL_FOLDER = Folder.personalPathOf(ALICE_ID);
+
     @Mock
     private ResourceJpaRepository jpaRepository;
 
     @Mock
-    private ResourceGroupPermissionJpaRepository groupPermissionJpaRepository;
-
-    @Mock
-    private AuthenticationUseCase authenticationUseCase;
+    private ReferenceDataUseCase referenceDataUseCase;
 
     @InjectMocks
     private ResourceRepositoryAdapter adapter;
+
+    private void givenCurrentUser(UUID userId) {
+        lenient().when(referenceDataUseCase.getCurrentUserId()).thenReturn(userId);
+    }
 
     @Test
     void save_shouldPersistEntityAndReturnMappedResource() {
@@ -61,50 +65,34 @@ class ResourceRepositoryAdapterTest {
     }
 
     @Test
-    void save_shouldAssignGroupPermissions_whenPresent() {
-        // Given
-        UUID groupId = UUID.randomUUID();
-        UUID permissionId = UUID.randomUUID();
+    @DisplayName("save : Saved resource keeps its folder and its creator")
+    void save_shouldCarryTheFolderAndTheCreatorToTheRow() {
+        // Given: the folder is what the whole access model hangs on, the creator is the attribution
+        UUID folderId = UUID.randomUUID();
         Resource resource = new Resource("doc", "content", "text/plain", null);
-        resource.setGroupPermissions(List.of(new ResourceGroupPermission(groupId, permissionId)));
-        ResourceEntity savedEntity = new ResourceEntity();
-        savedEntity.setId(UUID.randomUUID());
-        when(jpaRepository.saveAndFlush(any(ResourceEntity.class))).thenReturn(savedEntity);
-
-        // When
-        adapter.save(resource);
-
-        // Then
-        ArgumentCaptor<List<ResourceGroupPermissionEntity>> captor =
-                ArgumentCaptor.forClass(List.class);
-        verify(groupPermissionJpaRepository).saveAllAndFlush(captor.capture());
-        assertThat(captor.getValue()).hasSize(1);
-        assertThat(captor.getValue().getFirst().getId().getResourceId()).isEqualTo(savedEntity.getId());
-        assertThat(captor.getValue().getFirst().getId().getGroupId()).isEqualTo(groupId);
-        assertThat(captor.getValue().getFirst().getPermissionId()).isEqualTo(permissionId);
-    }
-
-    @Test
-    void save_shouldNotAssignGroupPermissions_whenNoneProvided() {
-        // Given
-        Resource resource = new Resource("doc", "content", "text/plain", null);
+        resource.setFolderId(folderId);
+        resource.setCreatedByUserId(ALICE_ID);
         when(jpaRepository.saveAndFlush(any(ResourceEntity.class))).thenReturn(new ResourceEntity());
 
         // When
         adapter.save(resource);
 
         // Then
-        verify(groupPermissionJpaRepository, never()).saveAllAndFlush(anyList());
+        ArgumentCaptor<ResourceEntity> captor = ArgumentCaptor.forClass(ResourceEntity.class);
+        verify(jpaRepository).saveAndFlush(captor.capture());
+        assertThat(captor.getValue().getFolderId()).isEqualTo(folderId);
+        assertThat(captor.getValue().getCreatedByUserId()).isEqualTo(ALICE_ID);
     }
 
     @Test
-    void  findByIdWithAccessControl_shouldReturnMappedResource_whenFound() {
+    @DisplayName("findByIdWithAccessControl : Accessible resource is found by id")
+    void findByIdWithAccessControl_shouldReturnMappedResource_whenFound() {
         // Given
         UUID id = UUID.randomUUID();
         ResourceEntity entity = new ResourceEntity();
         entity.setId(id);
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
-        when(jpaRepository.findWithAccessControl(id.toString(), null, null, null, "alice"))
+        givenCurrentUser(ALICE_ID);
+        when(jpaRepository.findWithAccessControl(id.toString(), null, null, null, ALICE_ID, ALICE_PERSONAL_FOLDER))
                 .thenReturn(List.of(entity));
 
         // When
@@ -116,27 +104,50 @@ class ResourceRepositoryAdapterTest {
     }
 
     @Test
-    void  findByIdWithAccessControl_shouldReturnEmpty_whenNotFound() {
+    @DisplayName("findByIdWithAccessControl : Unreachable resource is absent")
+    void findByIdWithAccessControl_shouldReturnEmpty_whenNotFound() {
         // Given
         UUID id = UUID.randomUUID();
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
-        when(jpaRepository.findWithAccessControl(id.toString(), null, null, null, "alice"))
+        givenCurrentUser(ALICE_ID);
+        when(jpaRepository.findWithAccessControl(id.toString(), null, null, null, ALICE_ID, ALICE_PERSONAL_FOLDER))
                 .thenReturn(List.of());
 
         // When
         Optional<Resource> result = adapter.findByIdWithAccessControl(id);
 
-        // Then
+        // Then: absent, and asked for with the caller's own identity and personal path, nothing wider
         assertThat(result).isEmpty();
+        verify(jpaRepository).findWithAccessControl(id.toString(), null, null, null, ALICE_ID, ALICE_PERSONAL_FOLDER);
+        verifyNoMoreInteractions(jpaRepository);
     }
 
     @Test
+    @DisplayName("findByIdWithAccessControl : Ambiguous id is an error, not a pick")
+    void findByIdWithAccessControl_shouldFail_whenSeveralResourcesShareTheId() {
+        // Given
+        UUID id = UUID.randomUUID();
+        ResourceEntity first = new ResourceEntity();
+        first.setId(id);
+        ResourceEntity second = new ResourceEntity();
+        second.setId(id);
+        givenCurrentUser(ALICE_ID);
+        when(jpaRepository.findWithAccessControl(id.toString(), null, null, null, ALICE_ID, ALICE_PERSONAL_FOLDER))
+                .thenReturn(List.of(first, second));
+
+        // When & Then
+        assertThatThrownBy(() -> adapter.findByIdWithAccessControl(id))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(id.toString());
+    }
+
+    @Test
+    @DisplayName("findAllWithAccessControl : Accessible resources are mapped")
     void findAllWithAccessControl_shouldReturnMappedResource() {
         // Given
         ResourceEntity entity = new ResourceEntity();
         entity.setId(UUID.randomUUID());
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
-        when(jpaRepository.findWithAccessControl(isNull(), isNull(), isNull(), isNull(), eq("alice")))
+        givenCurrentUser(ALICE_ID);
+        when(jpaRepository.findWithAccessControl(isNull(), isNull(), isNull(), isNull(), eq(ALICE_ID), eq(ALICE_PERSONAL_FOLDER)))
                 .thenReturn(List.of(entity));
 
         // When
@@ -147,12 +158,13 @@ class ResourceRepositoryAdapterTest {
     }
 
     @Test
+    @DisplayName("findByStatusWithAccessControl : Status filter is scoped to the caller")
     void findByStatusWithAccessControl_shouldReturnMappedResource() {
         // Given
         ResourceEntity entity = new ResourceEntity();
         entity.setId(UUID.randomUUID());
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
-        when(jpaRepository.findWithAccessControl(isNull(), eq("VECTORIZED"), isNull(), isNull(), eq("alice")))
+        givenCurrentUser(ALICE_ID);
+        when(jpaRepository.findWithAccessControl(isNull(), eq("VECTORIZED"), isNull(), isNull(), eq(ALICE_ID), eq(ALICE_PERSONAL_FOLDER)))
                 .thenReturn(List.of(entity));
 
         // When
@@ -163,12 +175,13 @@ class ResourceRepositoryAdapterTest {
     }
 
     @Test
+    @DisplayName("searchWithAccessControl : Search filters are scoped to the caller")
     void searchWithAccessControl_shouldReturnMappedResource() {
         // Given
         ResourceEntity entity = new ResourceEntity();
         entity.setId(UUID.randomUUID());
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
-        when(jpaRepository.findWithAccessControl(isNull(), isNull(), eq("report"), eq("/docs"), eq("alice")))
+        givenCurrentUser(ALICE_ID);
+        when(jpaRepository.findWithAccessControl(isNull(), isNull(), eq("report"), eq("/docs"), eq(ALICE_ID), eq(ALICE_PERSONAL_FOLDER)))
                 .thenReturn(List.of(entity));
 
         // When
@@ -233,43 +246,4 @@ class ResourceRepositoryAdapterTest {
                 .isInstanceOf(NotFoundException.class);
     }
 
-    @Test
-    void hasCurrentUserWriteAccess_shouldReturnTrue_whenCurrentUserIsCreator() {
-        // Given
-        UUID id = UUID.randomUUID();
-        ResourceEntity entity = new ResourceEntity();
-        entity.setId(id);
-        entity.setCreatedBy("alice");
-        when(jpaRepository.findById(id)).thenReturn(Optional.of(entity));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
-
-        // When & Then
-        assertThat(adapter.hasCurrentUserWriteAccess(id)).isTrue();
-    }
-
-    @Test
-    void hasCurrentUserWriteAccess_shouldDelegateToGroupCheck_whenNotCreator() {
-        // Given
-        UUID id = UUID.randomUUID();
-        ResourceEntity entity = new ResourceEntity();
-        entity.setId(id);
-        entity.setCreatedBy("bob");
-        when(jpaRepository.findById(id)).thenReturn(Optional.of(entity));
-        when(authenticationUseCase.getCurrentUser()).thenReturn("alice");
-        when(jpaRepository.hasUserWriteAccess(id, "alice")).thenReturn(true);
-
-        // When & Then
-        assertThat(adapter.hasCurrentUserWriteAccess(id)).isTrue();
-    }
-
-    @Test
-    void hasCurrentUserWriteAccess_shouldThrowNotFoundException_whenResourceMissing() {
-        // Given
-        UUID id = UUID.randomUUID();
-        when(jpaRepository.findById(id)).thenReturn(Optional.empty());
-
-        // When & Then
-        assertThatThrownBy(() -> adapter.hasCurrentUserWriteAccess(id))
-                .isInstanceOf(NotFoundException.class);
-    }
 }

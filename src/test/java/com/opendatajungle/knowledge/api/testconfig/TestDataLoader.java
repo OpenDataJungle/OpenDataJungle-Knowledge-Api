@@ -2,11 +2,14 @@ package com.opendatajungle.knowledge.api.testconfig;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.opendatajungle.knowledge.api.business.model.Folder;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.util.List;
+import java.util.UUID;
 
 @Component
 public class TestDataLoader {
@@ -43,13 +46,18 @@ public class TestDataLoader {
     public void cleanDatabase() {
         jdbcTemplate.execute("DELETE FROM knowledge.vector_store");
         jdbcTemplate.execute("DELETE FROM knowledge.resource");
+        jdbcTemplate.update("DELETE FROM knowledge.folder WHERE complete_path NOT IN (?, ?)",
+                Folder.ROOT_PATH, Folder.PERSONAL_FOLDERS_PATH);
     }
 
     private void insertResource(JsonNode resource) {
         String resourceSql = """
-                INSERT INTO knowledge.resource (id, name, content, content_type, status, metadata, source_type, source_name, created_by, created_at, updated_at)
-                VALUES (?::uuid, ?, ?, ?, ?, ?::json, ?, ?, ?, NOW(), NOW())
+                INSERT INTO knowledge.resource (id, name, content, content_type, status, metadata, source_type, source_name,
+                                                folder_id, created_by_user_id, created_at, updated_at)
+                VALUES (?::uuid, ?, ?, ?, ?, ?::json, ?, ?, ?, ?, NOW(), NOW())
                 """;
+
+        UUID ownerId = UUID.fromString(resource.get("createdByUserId").asText());
 
         jdbcTemplate.update(resourceSql,
                 resource.get("id").asText(),
@@ -58,9 +66,41 @@ public class TestDataLoader {
                 resource.get("contentType").asText(),
                 resource.get("status").asText(),
                 resource.get("metadata").asText(),
-                resource.has("sourceType") && !resource.get("sourceType").isNull() ? resource.get("sourceType").asText() : null,
-                resource.has("sourceName") && !resource.get("sourceName").isNull() ? resource.get("sourceName").asText() : null,
-                resource.has("createdBy") && !resource.get("createdBy").isNull() ? resource.get("createdBy").asText() : null);
+                textOrNull(resource, "sourceType"),
+                textOrNull(resource, "sourceName"),
+                ensurePersonalFolder(ownerId),
+                ownerId);
+    }
+
+    /**
+     * A resource is only ever reachable through its folder, so seeded resources go into their
+     * owner's personal folder -- the one folder its creator reaches without group membership.
+     */
+    private UUID ensurePersonalFolder(UUID ownerId) {
+        String completePath = Folder.personalPathOf(ownerId);
+
+        List<UUID> existing = jdbcTemplate.queryForList(
+                "SELECT id FROM knowledge.folder WHERE complete_path = ?", UUID.class, completePath);
+        if (!existing.isEmpty()) {
+            return existing.getFirst();
+        }
+
+        UUID folderId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO knowledge.folder (id, name, path, complete_path, parent_id, created_by_user_id)
+                VALUES (?, ?, ?, ?, (SELECT id FROM knowledge.folder WHERE complete_path = ?), ?)
+                """,
+                folderId,
+                ownerId.toString(),
+                Folder.PERSONAL_FOLDERS_PATH,
+                completePath,
+                Folder.PERSONAL_FOLDERS_PATH,
+                ownerId);
+        return folderId;
+    }
+
+    private static String textOrNull(JsonNode node, String field) {
+        return node.has(field) && !node.get(field).isNull() ? node.get(field).asText() : null;
     }
 
     private void insertVector(JsonNode vector, String embeddingVector) {

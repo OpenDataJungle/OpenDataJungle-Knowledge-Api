@@ -5,6 +5,7 @@ import com.opendatajungle.knowledge.api.business.model.Resource;
 import com.opendatajungle.knowledge.api.business.service.ContentDownloaderUseCase;
 import com.opendatajungle.knowledge.api.business.service.ResourceUseCase;
 import com.opendatajungle.knowledge.api.client.dto.CreateResourceRequest;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -38,10 +39,11 @@ class UrlResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : URL resource is downloaded and created")
     void processResource_shouldDownloadContent_populateResource_andDelegateToUseCase() throws Exception {
         // Given
         UUID folderId = UUID.randomUUID();
-        CreateResourceRequest request = new CreateResourceRequest("page", null, "  https://laulem.com  ", null, null, folderId, null);
+        CreateResourceRequest request = new CreateResourceRequest("page", null, "  https://laulem.com  ", null, null, folderId);
         Resource resource = new Resource();
         resource.setName("page");
         when(contentDownloaderUseCase.downloadContent("https://laulem.com")).thenReturn("downloaded content");
@@ -62,9 +64,10 @@ class UrlResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : Blank resource name is rejected for a URL")
     void processResource_shouldThrowParamException_whenResourceNameIsBlank() {
         // Given
-        CreateResourceRequest request = new CreateResourceRequest(" ", null, "https://laulem.com", "URL", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest(" ", null, "https://laulem.com", "URL", null, null);
         Resource resource = new Resource();
         resource.setName(" ");
 
@@ -75,9 +78,10 @@ class UrlResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : Blank URL is rejected")
     void processResource_shouldThrowParamException_whenUrlIsBlank() {
         // Given
-        CreateResourceRequest request = new CreateResourceRequest("page", null, " ", "URL", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest("page", null, " ", "URL", null, null);
         Resource resource = new Resource();
         resource.setName("page");
 

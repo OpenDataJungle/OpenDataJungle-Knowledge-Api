@@ -4,6 +4,7 @@ import com.opendatajungle.commons.business.exception.ParamException;
 import com.opendatajungle.knowledge.api.business.model.Resource;
 import com.opendatajungle.knowledge.api.business.service.ResourceUseCase;
 import com.opendatajungle.knowledge.api.client.dto.CreateResourceRequest;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -34,10 +35,11 @@ class TextResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : Text resource is built and created")
     void processResource_shouldPopulateResourceFromRequest_andDelegateToUseCase() {
         // Given
         UUID folderId = UUID.randomUUID();
-        CreateResourceRequest request = new CreateResourceRequest("note", "hello world", null, null, null, folderId, null);
+        CreateResourceRequest request = new CreateResourceRequest("note", "hello world", null, null, null, folderId);
         Resource resource = new Resource();
         resource.setName("note");
         when(resourceUseCase.createResource(any(Resource.class))).thenReturn(resource);
@@ -55,9 +57,10 @@ class TextResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : Blank resource name is rejected for text")
     void processResource_shouldThrowParamException_whenResourceNameIsBlank() {
         // Given
-        CreateResourceRequest request = new CreateResourceRequest(" ", "hello", null, null, null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest(" ", "hello", null, null, null, null);
         Resource resource = new Resource();
         resource.setName(" ");
 
@@ -68,9 +71,10 @@ class TextResourceGenerationTest {
     }
 
     @Test
+    @DisplayName("processResource : Blank text content is rejected")
     void processResource_shouldThrowParamException_whenContentIsBlank() {
         // Given
-        CreateResourceRequest request = new CreateResourceRequest("note", " ", null, "TEXT", null, null, null);
+        CreateResourceRequest request = new CreateResourceRequest("note", " ", null, "TEXT", null, null);
         Resource resource = new Resource();
         resource.setName("note");
 

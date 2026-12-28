@@ -5,4 +5,6 @@ import java.util.UUID;
 
 public interface ReferenceDataUseCase {
     boolean hasCurrentUserWriteGroupAccess(List<UUID> groupIds);
+
+    UUID getCurrentUserId();
 }

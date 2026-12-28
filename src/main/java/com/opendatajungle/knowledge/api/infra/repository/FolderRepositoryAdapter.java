@@ -3,7 +3,7 @@ package com.opendatajungle.knowledge.api.infra.repository;
 import com.opendatajungle.commons.business.exception.NotFoundException;
 import com.opendatajungle.knowledge.api.business.model.Folder;
 import com.opendatajungle.knowledge.api.business.repository.FolderRepository;
-import com.opendatajungle.commons.business.service.AuthenticationUseCase;
+import com.opendatajungle.knowledge.api.business.service.ReferenceDataUseCase;
 import com.opendatajungle.knowledge.api.infra.entity.FolderEntity;
 import com.opendatajungle.knowledge.api.infra.entity.GroupEntity;
 import org.springframework.stereotype.Repository;
@@ -14,16 +14,20 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Repository
 public class FolderRepositoryAdapter implements FolderRepository {
+    private static final Pattern LIKE_WILDCARDS = Pattern.compile("([!%_])");
+
     private final FolderJpaRepository folderJpaRepository;
-    private final AuthenticationUseCase authenticationUseCase;
+    private final ReferenceDataUseCase referenceDataUseCase;
     private final ReferenceDataRepository referenceDataRepository;
 
     public FolderRepositoryAdapter(FolderJpaRepository folderJpaRepository,
-                                   AuthenticationUseCase authenticationUseCase, final ReferenceDataRepository referenceDataRepository) {
-        this.authenticationUseCase = authenticationUseCase;
+                                   final ReferenceDataRepository referenceDataRepository,
+                                   final ReferenceDataUseCase referenceDataUseCase) {
+        this.referenceDataUseCase = referenceDataUseCase;
         this.folderJpaRepository = folderJpaRepository;
         this.referenceDataRepository = referenceDataRepository;
     }
@@ -34,6 +38,14 @@ public class FolderRepositoryAdapter implements FolderRepository {
         FolderEntity entity = FolderEntity.fromDomain(folder);
         entity.setGroups(mapGroupEntities(folder));
         return folderJpaRepository.saveAndFlush(entity).toDomain();
+    }
+
+    @Override
+    @Transactional
+    public Folder saveWithDescendants(Folder folder, List<Folder> descendants) {
+        Folder saved = save(folder);
+        descendants.forEach(this::save);
+        return saved;
     }
 
     private Set<GroupEntity> mapGroupEntities(final Folder folder) {
@@ -56,13 +68,16 @@ public class FolderRepositoryAdapter implements FolderRepository {
     @Override
     @Transactional(readOnly = true)
     public Optional<Folder> findByCompletePath(String completePath) {
-        return folderJpaRepository.findByCompletePath(completePath).map(FolderEntity::toDomain);
+        return folderJpaRepository.findByCompletePath(completePath)
+                .map(FolderEntity::toDomain);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Optional<Folder> findByIdWithAccessControl(UUID id) {
-        return folderJpaRepository.findByIdWithAccessControl(id, authenticationUseCase.getCurrentUser()).map(FolderEntity::toDomain);
+        UUID currentUser = currentUser();
+        return folderJpaRepository.findByIdWithAccessControl(id, currentUser, Folder.personalPathOf(currentUser))
+                .map(FolderEntity::toDomain);
     }
 
     @Override
@@ -80,15 +95,32 @@ public class FolderRepositoryAdapter implements FolderRepository {
     @Override
     @Transactional(readOnly = true)
     public List<Folder> findAllWithAccessControl() {
-        return folderJpaRepository.findAllWithAccessControl(authenticationUseCase.getCurrentUser()).stream()
+        UUID currentUser = currentUser();
+        return folderJpaRepository.findAllWithAccessControl(currentUser, Folder.personalPathOf(currentUser)).stream()
                 .map(FolderEntity::toDomain)
                 .toList();
     }
 
     @Override
     @Transactional(readOnly = true)
+    public List<Folder> findAllDescendants(String completePath) {
+        return folderJpaRepository.findAllByCompletePathPrefix(descendantsPrefix(completePath)).stream()
+                .map(FolderEntity::toDomain)
+                .toList();
+    }
+
+    /**
+     * Escapes the LIKE wildcards a folder name may contain, then appends the only joker we want.
+     */
+    private String descendantsPrefix(final String completePath) {
+        return LIKE_WILDCARDS.matcher(completePath).replaceAll("!$1") + Folder.PATH_DELIMITER + "%";
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<Folder> findAllChildrenWithAccessControl(UUID folderId) {
-        return folderJpaRepository.findAllChildrenWithAccessControl(folderId, authenticationUseCase.getCurrentUser()).stream()
+        UUID currentUser = currentUser();
+        return folderJpaRepository.findAllChildrenWithAccessControl(folderId, currentUser, Folder.personalPathOf(currentUser)).stream()
                 .map(FolderEntity::toDomain)
                 .toList();
     }
@@ -105,11 +137,12 @@ public class FolderRepositoryAdapter implements FolderRepository {
     public boolean hasCurrentUserWriteAccess(UUID folderId) {
         FolderEntity folder = folderJpaRepository.findById(folderId)
                 .orElseThrow(() -> new NotFoundException("Folder", folderId.toString()));
-        if (authenticationUseCase.getCurrentUser().equals(folder.getCreatedBy())) {
+
+        if (isInCurrentUserPersonalSpace(folder)) {
             return true;
         }
 
-        List<UUID> userGroupWriteAccess = referenceDataRepository.getGroupWriteAccess(authenticationUseCase.getCurrentUser());
+        List<UUID> userGroupWriteAccess = referenceDataRepository.getGroupWriteAccess();
 
         return folder
                 .getGroups().stream()
@@ -123,6 +156,15 @@ public class FolderRepositoryAdapter implements FolderRepository {
                 .map(FolderEntity::getId);
     }
 
+    private boolean isInCurrentUserPersonalSpace(final FolderEntity folder) {
+        UUID currentUser = currentUser();
+        return currentUser.equals(folder.getCreatedByUserId())
+                && Folder.isInPersonalSpaceOf(folder.getCompletePath(), currentUser);
+    }
+
+    private UUID currentUser() {
+        return referenceDataUseCase.getCurrentUserId();
+    }
 
     @Override
     @Transactional(readOnly = true)

@@ -5,8 +5,6 @@ import com.opendatajungle.knowledge.api.business.model.Resource;
 import com.opendatajungle.knowledge.api.business.model.ResourceStatus;
 
 import java.time.Instant;
-import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 public record ResourceResponse(
@@ -18,9 +16,8 @@ public record ResourceResponse(
         @JsonProperty("source_type") String sourceType,
         @JsonProperty("source_name") String sourceName,
         @JsonProperty("size") Long size,
-        @JsonProperty("created_by") String createdBy,
+        @JsonProperty("created_by_user_id") UUID createdByUserId,
         @JsonProperty("folder_id") UUID folderId,
-        @JsonProperty("group_permissions") List<ResourceGroupPermissionResponse> groupPermissions,
         @JsonProperty("created_at") Instant createdAt,
         @JsonProperty("updated_at") Instant updatedAt
 ) {
@@ -34,11 +31,8 @@ public record ResourceResponse(
                 resource.getSourceType(),
                 resource.getSourceName(),
                 resource.getSize(),
-                resource.getCreatedBy(),
+                resource.getCreatedByUserId(),
                 resource.getFolderId(),
-                Optional.ofNullable(resource.getGroupPermissions())
-                        .map(groupPermissions -> groupPermissions.stream().map(ResourceGroupPermissionResponse::new).toList())
-                        .orElseGet(List::of),
                 resource.getCreatedAt(),
                 resource.getUpdatedAt()
         );
