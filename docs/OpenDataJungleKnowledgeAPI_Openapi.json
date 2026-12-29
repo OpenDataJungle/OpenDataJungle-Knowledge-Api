@@ -511,6 +511,36 @@
           }
         }
       }
+    },
+    "/api/v1/folders/roots" : {
+      "get" : {
+        "tags" : [ "folder-controller" ],
+        "operationId" : "listRoots",
+        "parameters" : [ {
+          "name" : "under",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string",
+            "default" : "/"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/FolderResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components" : {

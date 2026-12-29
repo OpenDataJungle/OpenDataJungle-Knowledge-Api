@@ -257,7 +257,7 @@ profile is active, see [Security](#security)).
 |----------|------------------|------------------|-------------------------------------------------|
 | `POST`   | `/`              | `folders.write`  | Create a folder                                 |
 | `GET`    | `/`              | `folders.read`   | List all folders                                |
-| `GET`    | `/roots?path=/`  | `folders.read`   | List the topmost readable folders under a path  |
+| `GET`    | `/roots?under=/` | `folders.read`   | List the topmost readable folders under a path  |
 | `POST`   | `/me`            | `folders.read`   | Get or create the current user's default folder |
 | `GET`    | `/{id}`          | `folders.read`   | Get a folder                                    |
 | `GET`    | `/{id}/children` | `folders.read`   | List a folder's direct children                 |
