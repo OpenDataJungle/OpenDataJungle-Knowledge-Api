@@ -24,7 +24,7 @@ public interface ResourceJpaRepository extends JpaRepository<ResourceEntity, UUI
               -- attached to that folder. Having created the resource or the folder grants nothing,
               -- except in the personal space of the caller, which carries no group of its own.
             ((f.complete_path = :personalFolderPath
-                OR f.complete_path LIKE :personalFolderPath || '/%')
+                OR starts_with(f.complete_path, :personalFolderPath || '/'))
                 AND f.created_by_user_id = :userId)
             OR f.id IN (
                 SELECT fg.folder_id FROM knowledge.folder_group fg

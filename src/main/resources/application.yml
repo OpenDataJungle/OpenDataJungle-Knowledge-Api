@@ -17,6 +17,7 @@ spring:
     username: ${DATABASE_USERNAME:user}
     password: ${DATABASE_PASSWORD:password}
     driver-class-name: ${DATABASE_DRIVER:org.postgresql.Driver}
+    connection-fetch: lazy # a transaction only takes a connection at its first query, not during the HTTP calls before it
     hikari:
       connection-init-sql: ${DATABASE_CONNECTION_INIT_SQL:SET search_path TO knowledge, public}
   liquibase:

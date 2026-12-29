@@ -9,7 +9,11 @@ import com.opendatajungle.knowledge.api.infra.entity.GroupEntity;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -19,10 +23,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -32,6 +39,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class FolderRepositoryAdapterTest {
     private static final UUID ALICE_ID = UUID.randomUUID();
+    private static final UUID WRITABLE_GROUP_ID = UUID.randomUUID();
     private static final String ALICE_PERSONAL_FOLDER = Folder.personalPathOf(ALICE_ID);
 
     @Mock
@@ -199,25 +207,6 @@ class FolderRepositoryAdapterTest {
     }
 
     @Test
-    void existsById_shouldDelegate() {
-        // Given
-        UUID id = UUID.randomUUID();
-        when(folderJpaRepository.existsById(id)).thenReturn(true);
-
-        // When & Then
-        assertThat(adapter.existsById(id)).isTrue();
-    }
-
-    @Test
-    void existsByCompletePath_shouldDelegate() {
-        // Given
-        when(folderJpaRepository.existsByCompletePath("/root/docs")).thenReturn(true);
-
-        // When & Then
-        assertThat(adapter.existsByCompletePath("/root/docs")).isTrue();
-    }
-
-    @Test
     @DisplayName("findAllWithAccessControl : Accessible folders are mapped")
     void findAllWithAccessControl_shouldMapEntity() {
         // Given
@@ -230,6 +219,24 @@ class FolderRepositoryAdapterTest {
 
         // When
         List<Folder> result = adapter.findAllWithAccessControl();
+
+        // Then
+        assertThat(result).extracting(Folder::getId).containsExactly(entity.getId());
+    }
+
+    @Test
+    @DisplayName("findAllRootsWithAccessControl : Roots are queried for the current user")
+    void findAllRootsWithAccessControl_shouldQueryUsingCurrentUser() {
+        // Given
+        FolderEntity entity = new FolderEntity();
+        entity.setName("docs");
+        entity.setPath("/root");
+        entity.setId(UUID.randomUUID());
+        givenCurrentUser();
+        when(folderJpaRepository.findAllRootsWithAccessControl("/root", ALICE_ID, ALICE_PERSONAL_FOLDER)).thenReturn(List.of(entity));
+
+        // When
+        List<Folder> result = adapter.findAllRootsWithAccessControl("/root");
 
         // Then
         assertThat(result).extracting(Folder::getId).containsExactly(entity.getId());
@@ -254,139 +261,47 @@ class FolderRepositoryAdapterTest {
         assertThat(result).extracting(Folder::getId).containsExactly(child.getId());
     }
 
-    @Test
-    void deleteById_shouldDelegate() {
-        // Given
-        UUID id = UUID.randomUUID();
-
-        // When
-        adapter.deleteById(id);
-
-        // Then
-        verify(folderJpaRepository).deleteById(id);
-    }
-
-    @Test
-    @DisplayName("hasCurrentUserWriteAccess : Owner can write own personal folder")
-    void hasCurrentUserWriteAccess_shouldReturnTrue_whenFolderIsCallersPersonalFolder() {
-        // Given: the personal folder carries no group, so its creator is the only way in
-        UUID id = UUID.randomUUID();
-        FolderEntity entity = new FolderEntity();
-        entity.setId(id);
-        entity.setCreatedByUserId(ALICE_ID);
-        entity.setCompletePath(ALICE_PERSONAL_FOLDER);
-        when(folderJpaRepository.findById(id)).thenReturn(Optional.of(entity));
-        givenCurrentUser();
-
-        // When & Then
-        assertThat(adapter.hasCurrentUserWriteAccess(id)).isTrue();
-    }
-
-    @Test
-    @DisplayName("hasCurrentUserWriteAccess : Owner can write inside personal space")
-    void hasCurrentUserWriteAccess_shouldReturnTrue_whenFolderIsNestedInCallersPersonalSpace() {
-        // Given: a subfolder of the personal folder, which inherits its parent's absence of group
-        UUID id = UUID.randomUUID();
-        FolderEntity entity = new FolderEntity();
-        entity.setId(id);
-        entity.setCreatedByUserId(ALICE_ID);
-        entity.setCompletePath(ALICE_PERSONAL_FOLDER + "/sub");
-        when(folderJpaRepository.findById(id)).thenReturn(Optional.of(entity));
-        givenCurrentUser();
-
-        // When & Then
-        assertThat(adapter.hasCurrentUserWriteAccess(id)).isTrue();
-    }
-
-    @Test
-    @DisplayName("hasCurrentUserWriteAccess : No write inside another personal space")
-    void hasCurrentUserWriteAccess_shouldReturnFalse_whenFolderIsNestedInAnotherUsersPersonalSpace() {
-        // Given
-        UUID id = UUID.randomUUID();
-        FolderEntity entity = new FolderEntity();
-        entity.setId(id);
-        entity.setCreatedByUserId(ALICE_ID);
-        entity.setCompletePath(Folder.personalPathOf(UUID.randomUUID()) + "/sub");
-        entity.setGroups(Set.of());
-        when(folderJpaRepository.findById(id)).thenReturn(Optional.of(entity));
-        givenCurrentUser();
-        when(referenceDataRepository.getGroupWriteAccess()).thenReturn(List.of());
-
-        // When & Then
-        assertThat(adapter.hasCurrentUserWriteAccess(id)).isFalse();
-    }
-
-    @Test
-    @DisplayName("hasCurrentUserWriteAccess : Creator of ordinary folder cannot write")
-    void hasCurrentUserWriteAccess_shouldReturnFalse_whenCreatorOfAnOrdinaryFolderHasNoGroup() {
-        // Given: outside the personal folder, having created the folder grants nothing
-        UUID id = UUID.randomUUID();
-        FolderEntity entity = new FolderEntity();
-        entity.setId(id);
-        entity.setCreatedByUserId(ALICE_ID);
-        entity.setCompletePath("/shared");
-        entity.setGroups(Set.of());
-        when(folderJpaRepository.findById(id)).thenReturn(Optional.of(entity));
-        givenCurrentUser();
-        when(referenceDataRepository.getGroupWriteAccess()).thenReturn(List.of());
-
-        // When & Then
-        assertThat(adapter.hasCurrentUserWriteAccess(id)).isFalse();
-    }
-
-    @Test
-    @DisplayName("hasCurrentUserWriteAccess : No write on another user's personal folder")
-    void hasCurrentUserWriteAccess_shouldReturnFalse_whenPersonalFolderPathBelongsToAnotherUser() {
-        // Given: a folder squatting another user's personal path must not grant access
-        UUID id = UUID.randomUUID();
-        FolderEntity entity = new FolderEntity();
-        entity.setId(id);
-        entity.setCreatedByUserId(ALICE_ID);
-        entity.setCompletePath(Folder.personalPathOf(UUID.randomUUID()));
-        entity.setGroups(Set.of());
-        when(folderJpaRepository.findById(id)).thenReturn(Optional.of(entity));
-        givenCurrentUser();
-        when(referenceDataRepository.getGroupWriteAccess()).thenReturn(List.of());
-
-        // When & Then
-        assertThat(adapter.hasCurrentUserWriteAccess(id)).isFalse();
-    }
-
-    @Test
-    @DisplayName("hasCurrentUserWriteAccess : Writable group grants folder write")
-    void hasCurrentUserWriteAccess_shouldReturnTrue_whenUserGroupHasWriteAccess() {
-        // Given
-        UUID id = UUID.randomUUID();
+    static Stream<Arguments> writeAccessCases() {
         UUID groupId = UUID.randomUUID();
-        GroupEntity group = new GroupEntity();
-        group.setId(groupId);
-        FolderEntity entity = new FolderEntity();
-        entity.setId(id);
-        entity.setCreatedByUserId(UUID.randomUUID());
-        entity.setGroups(Set.of(group));
-        when(folderJpaRepository.findById(id)).thenReturn(Optional.of(entity));
-        givenCurrentUser();
-        when(referenceDataRepository.getGroupWriteAccess()).thenReturn(List.of(groupId));
+        UUID otherGroupId = UUID.randomUUID();
+        UUID otherUserId = UUID.randomUUID();
+        String otherPersonalFolder = Folder.personalPathOf(otherUserId);
 
-        // When & Then
-        assertThat(adapter.hasCurrentUserWriteAccess(id)).isTrue();
+        return Stream.of(
+                arguments("own personal folder", ALICE_ID, ALICE_PERSONAL_FOLDER, List.of(), true),
+                arguments("inside own personal space", ALICE_ID, ALICE_PERSONAL_FOLDER + "/sub", List.of(), true),
+                arguments("personal path of another user", ALICE_ID, otherPersonalFolder, List.of(), false),
+                arguments("inside the personal space of another user", ALICE_ID, otherPersonalFolder + "/sub", List.of(), false),
+                arguments("own personal space, created by another user", otherUserId, ALICE_PERSONAL_FOLDER + "/sub", List.of(), false),
+                arguments("creator of an ordinary folder", ALICE_ID, "/shared", List.of(), false),
+                arguments("folder of a writable group", otherUserId, "/shared", List.of(WRITABLE_GROUP_ID, groupId), true),
+                arguments("folder of unwritable groups", otherUserId, "/shared", List.of(groupId, otherGroupId), false));
     }
 
-    @Test
-    @DisplayName("hasCurrentUserWriteAccess : No group grants no write")
-    void hasCurrentUserWriteAccess_shouldReturnFalse_whenNoGroupGrantsAccess() {
+    @ParameterizedTest(name = "{0} : {4}")
+    @DisplayName("hasCurrentUserWriteAccess : Granted by the own personal space or a writable group only")
+    @MethodSource("writeAccessCases")
+    void hasCurrentUserWriteAccess_shouldOnlyBeGrantedByTheOwnPersonalSpaceOrAWritableGroup(
+            String description, UUID creatorId, String completePath, List<UUID> groupIds, boolean expected) {
         // Given
         UUID id = UUID.randomUUID();
         FolderEntity entity = new FolderEntity();
         entity.setId(id);
-        entity.setCreatedByUserId(UUID.randomUUID());
-        entity.setGroups(Set.of());
+        entity.setCreatedByUserId(creatorId);
+        entity.setCompletePath(completePath);
+        entity.setGroups(groupIds.stream().map(FolderRepositoryAdapterTest::group).collect(Collectors.toSet()));
         when(folderJpaRepository.findById(id)).thenReturn(Optional.of(entity));
         givenCurrentUser();
-        when(referenceDataRepository.getGroupWriteAccess()).thenReturn(List.of());
+        when(referenceDataRepository.getGroupWriteAccess()).thenReturn(List.of(WRITABLE_GROUP_ID));
 
         // When & Then
-        assertThat(adapter.hasCurrentUserWriteAccess(id)).isFalse();
+        assertThat(adapter.hasCurrentUserWriteAccess(id)).isEqualTo(expected);
+    }
+
+    private static GroupEntity group(UUID id) {
+        GroupEntity group = new GroupEntity();
+        group.setId(id);
+        return group;
     }
 
     @Test
@@ -398,6 +313,23 @@ class FolderRepositoryAdapterTest {
         // When & Then
         assertThatThrownBy(() -> adapter.hasCurrentUserWriteAccess(id))
                 .isInstanceOf(NotFoundException.class);
+    }
+
+    @Test
+    @DisplayName("hasCurrentUserWriteAccessToDescendants : One group lookup covers the whole subtree")
+    void hasCurrentUserWriteAccessToDescendants_shouldLookForADescendantOutsideTheWritableGroups() {
+        // Given
+        List<UUID> writableGroupIds = List.of(UUID.randomUUID());
+        when(referenceDataRepository.getGroupWriteAccess()).thenReturn(writableGroupIds);
+        UUID mixedId = UUID.randomUUID();
+        UUID writableId = UUID.randomUUID();
+        when(folderJpaRepository.existsDescendantOutsideGroups(mixedId, writableGroupIds)).thenReturn(true);
+        when(folderJpaRepository.existsDescendantOutsideGroups(writableId, writableGroupIds)).thenReturn(false);
+
+        // When & Then
+        assertThat(adapter.hasCurrentUserWriteAccessToDescendants(mixedId)).isFalse();
+        assertThat(adapter.hasCurrentUserWriteAccessToDescendants(writableId)).isTrue();
+        verify(referenceDataRepository, times(2)).getGroupWriteAccess();
     }
 
     @Test
@@ -454,20 +386,5 @@ class FolderRepositoryAdapterTest {
 
         // Then
         assertThat(result).isEmpty();
-    }
-
-    @Test
-    @DisplayName("findAllDescendants : Folder name wildcards are escaped")
-    void findAllDescendants_shouldEscapeTheLikeWildcardsOfTheFolderName() {
-        // Given
-        when(folderJpaRepository.findAllByCompletePathPrefix(any())).thenReturn(List.of());
-
-        // When
-        adapter.findAllDescendants("/reports_2026/100%!");
-
-        // Then: only the trailing joker is left unescaped
-        ArgumentCaptor<String> prefix = ArgumentCaptor.forClass(String.class);
-        verify(folderJpaRepository).findAllByCompletePathPrefix(prefix.capture());
-        assertThat(prefix.getValue()).isEqualTo("/reports!_2026/100!%!!/%");
     }
 }

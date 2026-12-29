@@ -25,11 +25,10 @@ public class FolderService implements FolderUseCase {
     @Override
     public Folder create(Folder folder) {
         validateFolderNotPersonalFolders(folder);
-        List<UUID> parentGroupIds = folderRepository.getFolderGroupsIdByCompletePath(folder.getPath());
-        validateNewGroupPermissions(folder, parentGroupIds);
-
         UUID parentFolderId = resolveParentFolderId(folder.getPath());
         validateParentWriteAccess(folder.getPath(), parentFolderId);
+        List<UUID> parentGroupIds = folderRepository.getFolderGroupsIdByCompletePath(folder.getPath());
+        validateNewGroupPermissions(folder, parentGroupIds);
         validateCompletePathAvailable(folder);
 
         folder.attachTo(parentFolderId, folder.groupIdsOr(parentGroupIds), referenceDataUseCase.getCurrentUserId());
@@ -48,6 +47,11 @@ public class FolderService implements FolderUseCase {
     }
 
     @Override
+    public List<Folder> listRoots(String path) {
+        return folderRepository.findAllRootsWithAccessControl(Folder.normalizePath(path));
+    }
+
+    @Override
     public List<Folder> findAllChildren(UUID folderId) {
         if (folderRepository.findByIdWithAccessControl(folderId).isEmpty()) {
             throw new NotFoundException("Folder", folderId.toString());
@@ -59,16 +63,17 @@ public class FolderService implements FolderUseCase {
     public Folder update(Folder folder) {
         validateWriteAccess(folder.getId());
         Folder existingFolder = findFolder(folder.getId());
-        validateFolderNotAlreadyExists(folder, existingFolder);
         validateReservedPaths(folder, existingFolder);
         validateNotMovedIntoItself(folder, existingFolder);
         validateNotEnteringAPersonalSpace(folder, existingFolder);
+        UUID parentFolderId = parentFolderIdOf(folder, existingFolder);
+        validateNewParentWriteAccess(folder, existingFolder, parentFolderId);
+        validateFolderNotAlreadyExists(folder, existingFolder);
         List<UUID> parentGroupIds = folderRepository.getFolderGroupsIdByCompletePath(folder.getPath());
         folder.attachTo(
-                parentFolderIdOf(folder, existingFolder),
+                parentFolderId,
                 folder.getGroupIdsOr(existingFolder.groupIdsOr(parentGroupIds)),
                 existingFolder.getCreatedByUserId());
-        validateNewParentWriteAccess(folder, existingFolder);
         validateNewGroupPermissions(folder, existingFolder.getGroupIds());
 
         List<Folder> descendants = folderRepository.findAllDescendants(existingFolder.getCompletePath());
@@ -87,9 +92,9 @@ public class FolderService implements FolderUseCase {
                 : resolveParentFolderId(folder.getPath());
     }
 
-    private void validateNewParentWriteAccess(final Folder folder, final Folder existing) {
+    private void validateNewParentWriteAccess(final Folder folder, final Folder existing, final UUID parentFolderId) {
         if (!existing.getPath().equals(folder.getPath())) {
-            validateParentWriteAccess(folder.getPath(), folder.getParentId());
+            validateParentWriteAccess(folder.getPath(), parentFolderId);
         }
     }
 
@@ -185,7 +190,15 @@ public class FolderService implements FolderUseCase {
             throw new ParamException("FOLDER_PATH_RESERVED", "The root and personal folders cannot be deleted", "id");
         }
 
+        validateDescendantsWriteAccess(folder);
         folderRepository.deleteById(folderId);
+    }
+
+    private void validateDescendantsWriteAccess(final Folder folder) {
+        if (!folder.isInPersonalSpace() && !folderRepository.hasCurrentUserWriteAccessToDescendants(folder.getId())) {
+            throw new ParamException("FOLDER_CONTENT_ACCESS_DENIED",
+                    "The folder cannot be deleted: current user does not have write access to all of its content", "id");
+        }
     }
 
     @Override

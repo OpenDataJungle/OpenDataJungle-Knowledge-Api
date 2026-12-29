@@ -12,6 +12,8 @@ public interface FolderUseCase {
 
     List<Folder> listAll();
 
+    List<Folder> listRoots(String path);
+
     List<Folder> findAllChildren(UUID folderId);
 
     Folder update(Folder folder);
