@@ -131,6 +131,41 @@ class FolderTest {
         assertThat(own.getGroupIds()).isEmpty();
     }
 
+    @ParameterizedTest
+    @DisplayName("update : A folder outside a personal space must keep a group")
+    @NullAndEmptySource
+    void update_shouldFailWithoutChangingAnything_whenNoGroupIsLeftOutsideAPersonalSpace(List<UUID> groupIds) {
+        // Given
+        UUID groupId = UUID.randomUUID();
+        Folder folder = folder("docs", "/team", List.of(groupId));
+        Folder child = folder("child", "/team/docs", List.of(groupId));
+
+        // When & Then
+        assertThatThrownBy(() -> folder.update(folder("renamed", "/team", groupIds), List.of(child)))
+                .isInstanceOf(ParamException.class)
+                .extracting(e -> ((ParamException) e).getCode())
+                .isEqualTo("FOLDER_GROUP_REQUIRED");
+        assertThat(folder.getCompletePath()).isEqualTo("/team/docs");
+        assertThat(folder.getGroupIds()).containsExactly(groupId);
+        assertThat(child.getCompletePath()).isEqualTo("/team/docs/child");
+    }
+
+    @Test
+    @DisplayName("update : A folder of a personal space needs no group")
+    void update_shouldAcceptNoGroup_inAPersonalSpace() {
+        // Given
+        UUID ownerId = UUID.randomUUID();
+        String personalPath = Folder.personalPathOf(ownerId);
+        Folder folder = new Folder("notes", personalPath, List.of(), ownerId);
+
+        // When
+        folder.update(new Folder("renamed", personalPath, List.of(), ownerId), List.of());
+
+        // Then
+        assertThat(folder.getCompletePath()).isEqualTo(personalPath + "/renamed");
+        assertThat(folder.getGroupIds()).isEmpty();
+    }
+
     private static void assertGroupsAreNotAllowed(ThrowingCallable action) {
         assertThatThrownBy(action)
                 .isInstanceOf(ParamException.class)

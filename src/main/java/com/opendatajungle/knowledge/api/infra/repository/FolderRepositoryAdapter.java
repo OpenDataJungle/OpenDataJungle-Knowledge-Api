@@ -14,12 +14,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.regex.Pattern;
 
 @Repository
 public class FolderRepositoryAdapter implements FolderRepository {
-    private static final Pattern LIKE_WILDCARDS = Pattern.compile("([!%_])");
-
     private final FolderJpaRepository folderJpaRepository;
     private final ReferenceDataUseCase referenceDataUseCase;
     private final ReferenceDataRepository referenceDataRepository;
@@ -103,17 +100,19 @@ public class FolderRepositoryAdapter implements FolderRepository {
 
     @Override
     @Transactional(readOnly = true)
-    public List<Folder> findAllDescendants(String completePath) {
-        return folderJpaRepository.findAllByCompletePathPrefix(descendantsPrefix(completePath)).stream()
+    public List<Folder> findAllRootsWithAccessControl(String path) {
+        UUID currentUser = currentUser();
+        return folderJpaRepository.findAllRootsWithAccessControl(path, currentUser, Folder.personalPathOf(currentUser)).stream()
                 .map(FolderEntity::toDomain)
                 .toList();
     }
 
-    /**
-     * Escapes the LIKE wildcards a folder name may contain, then appends the only joker we want.
-     */
-    private String descendantsPrefix(final String completePath) {
-        return LIKE_WILDCARDS.matcher(completePath).replaceAll("!$1") + Folder.PATH_DELIMITER + "%";
+    @Override
+    @Transactional(readOnly = true)
+    public List<Folder> findAllDescendants(String completePath) {
+        return folderJpaRepository.findAllByCompletePathPrefix(completePath + Folder.PATH_DELIMITER).stream()
+                .map(FolderEntity::toDomain)
+                .toList();
     }
 
     @Override
@@ -135,14 +134,16 @@ public class FolderRepositoryAdapter implements FolderRepository {
     @Override
     @Transactional(readOnly = true)
     public boolean hasCurrentUserWriteAccess(UUID folderId) {
+        // Both HTTP lookups come before the first query, which is what takes a database connection.
+        UUID currentUser = currentUser();
+        List<UUID> userGroupWriteAccess = referenceDataRepository.getGroupWriteAccess();
+
         FolderEntity folder = folderJpaRepository.findById(folderId)
                 .orElseThrow(() -> new NotFoundException("Folder", folderId.toString()));
 
-        if (isInCurrentUserPersonalSpace(folder)) {
+        if (isInPersonalSpaceOf(currentUser, folder)) {
             return true;
         }
-
-        List<UUID> userGroupWriteAccess = referenceDataRepository.getGroupWriteAccess();
 
         return folder
                 .getGroups().stream()
@@ -151,13 +152,19 @@ public class FolderRepositoryAdapter implements FolderRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public boolean hasCurrentUserWriteAccessToDescendants(UUID folderId) {
+        List<UUID> userGroupWriteAccess = referenceDataRepository.getGroupWriteAccess();
+        return !folderJpaRepository.existsDescendantOutsideGroups(folderId, userGroupWriteAccess);
+    }
+
+    @Override
     public Optional<UUID> findFolderIdByCompletePath(final String completePath) {
         return folderJpaRepository.findByCompletePath(completePath)
                 .map(FolderEntity::getId);
     }
 
-    private boolean isInCurrentUserPersonalSpace(final FolderEntity folder) {
-        UUID currentUser = currentUser();
+    private boolean isInPersonalSpaceOf(final UUID currentUser, final FolderEntity folder) {
         return currentUser.equals(folder.getCreatedByUserId())
                 && Folder.isInPersonalSpaceOf(folder.getCompletePath(), currentUser);
     }

@@ -88,7 +88,7 @@ public class VectorRepositoryAdapter implements VectorStoreRepository {
                                 -- groups attached to that folder. Having created the resource or the folder
                                 -- grants nothing, except in the personal space of the caller, which
                                 -- carries no group of its own.
-                            ((f.complete_path = ? OR f.complete_path LIKE ? || '/%')
+                            ((f.complete_path = ? OR starts_with(f.complete_path, ? || '/'))
                                 AND f.created_by_user_id = ?)
                             OR f.id IN (
                                 SELECT fg.folder_id FROM knowledge.folder_group fg

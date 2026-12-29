@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -44,6 +45,21 @@ public class FolderController {
     public List<FolderResponse> listAll() {
         List<Folder> folders = folderUseCase.listAll();
         return folders.stream()
+                .map(FolderResponse::toResponse)
+                .toList();
+    }
+
+    /**
+     * Returns the roots of the forest the caller can read: the readable folders with no readable ancestor under
+     * {@code under}, which is itself excluded.
+     * <p>
+     * {@code under} is a filter, not a resource: the caller needs no read access on it, which is what lets them
+     * reach a readable folder buried under parents hidden from them.
+     */
+    @GetMapping("/roots")
+    @PreAuthorize(SecurityExpressions.FOLDERS_READ)
+    public List<FolderResponse> listRoots(@RequestParam(defaultValue = Folder.ROOT_PATH) String under) {
+        return folderUseCase.listRoots(under).stream()
                 .map(FolderResponse::toResponse)
                 .toList();
     }

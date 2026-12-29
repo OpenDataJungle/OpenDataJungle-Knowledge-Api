@@ -176,6 +176,7 @@ public class Folder {
 
     public void update(Folder changes, List<Folder> descendants) {
         descendants.forEach(descendant -> descendant.requireWithin(getCompletePath()));
+        changes.requireGroupOutsidePersonalSpace();
         descendants.forEach(descendant -> descendant.follow(this, changes));
 
         name = changes.name;
@@ -192,6 +193,12 @@ public class Folder {
             groupIds = List.of();
         } else if (CollectionUtils.isEmpty(groupIds)) {
             groupIds = changes.groupIds;
+        }
+    }
+
+    private void requireGroupOutsidePersonalSpace() {
+        if (!isInPersonalSpace() && CollectionUtils.isEmpty(groupIds)) {
+            throw new ParamException("FOLDER_GROUP_REQUIRED", "A folder outside a personal space must keep at least one group", "groupId");
         }
     }
 

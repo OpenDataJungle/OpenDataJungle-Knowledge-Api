@@ -24,6 +24,8 @@ public interface FolderRepository {
 
     List<Folder> findAllWithAccessControl();
 
+    List<Folder> findAllRootsWithAccessControl(String path);
+
     List<Folder> findAllDescendants(String completePath);
 
     List<Folder> findAllChildrenWithAccessControl(UUID folderId);
@@ -31,6 +33,8 @@ public interface FolderRepository {
     void deleteById(UUID id);
 
     boolean hasCurrentUserWriteAccess(UUID folderId);
+
+    boolean hasCurrentUserWriteAccessToDescendants(UUID folderId);
 
     Optional<UUID> findFolderIdByCompletePath(String completePath);
 

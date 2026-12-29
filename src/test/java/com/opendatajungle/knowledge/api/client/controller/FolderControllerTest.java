@@ -110,6 +110,21 @@ class FolderControllerTest {
     }
 
     @Test
+    @DisplayName("listRoots : Every root under the path is mapped")
+    void listRoots_shouldMapEveryRoot() {
+        // Given
+        Folder first = aFolder();
+        Folder second = aFolder();
+        when(folderUseCase.listRoots("/root")).thenReturn(List.of(first, second));
+
+        // When
+        List<FolderResponse> responses = controller.listRoots("/root");
+
+        // Then
+        assertThat(responses).extracting(FolderResponse::getId).containsExactly(first.getId(), second.getId());
+    }
+
+    @Test
     void findAllChildren_shouldMapEveryChild() {
         // Given
         UUID parentId = UUID.randomUUID();
