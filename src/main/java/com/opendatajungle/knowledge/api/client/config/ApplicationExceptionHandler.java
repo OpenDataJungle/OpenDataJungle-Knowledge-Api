@@ -12,6 +12,8 @@ import com.opendatajungle.knowledge.api.client.exception.UnsupportedSourceTypeEx
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -20,6 +22,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 // Handles only exceptions specific to this app; cross-cutting HTTP/validation exceptions are handled by commons' GlobalExceptionHandler
 @RestControllerAdvice
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class ApplicationExceptionHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(ApplicationExceptionHandler.class);
