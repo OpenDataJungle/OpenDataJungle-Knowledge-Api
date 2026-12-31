@@ -43,6 +43,12 @@ RUN mkdir -p /etc/zsh && \
       echo "export JAVA_HOME=/opt/java" >> /etc/bash.bashrc && \
       echo "export PATH=\$JAVA_HOME/bin:\$PATH" >> /etc/bash.bashrc
 
+# claudeR: launch Claude Code with Remote Control enabled, named after the current project
+COPY claude-remote-alias.sh /etc/profile.d/claude-remote-alias.sh
+RUN chmod +x /etc/profile.d/claude-remote-alias.sh && \
+      echo ". /etc/profile.d/claude-remote-alias.sh" >> /etc/zsh/zshrc && \
+      echo ". /etc/profile.d/claude-remote-alias.sh" >> /etc/bash.bashrc
+
 ENV JAVA_HOME=/opt/java
 ENV PATH=$JAVA_HOME/bin:$PATH
 

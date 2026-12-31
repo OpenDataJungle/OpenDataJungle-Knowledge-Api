@@ -46,12 +46,16 @@
       }
     }
   },
+  "initializeCommand": ["sh", "${localWorkspaceFolder}/.devcontainer/link-siblings.sh"],
   "remoteUser": "node",
   "mounts": [
     "source=claude-code-bashhistory-${devcontainerId},target=/commandhistory,type=volume",
     "source=claude-code-config-${devcontainerId},target=/home/node/.claude,type=volume",
     "source=maven-m2-${devcontainerId},target=/home/node/.m2,type=volume",
-    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind"
+    "source=/var/run/docker.sock,target=/var/run/docker.sock,type=bind",
+    "source=${localWorkspaceFolder}/.devcontainer/.siblings/OpenDataJungle-Commons,target=/OpenDataJungle-Commons,type=bind,readonly",
+    "source=${localWorkspaceFolder}/.devcontainer/.siblings/OpenDataJungle-Conversation-Api,target=/OpenDataJungle-Conversation-Api,type=bind,readonly",
+    "source=${localWorkspaceFolder}/.devcontainer/.siblings/OpenDataJungle-Reference-Data-Api,target=/OpenDataJungle-Reference-Data-Api,type=bind,readonly"
   ],
   "containerEnv": {
     "NODE_OPTIONS": "--max-old-space-size=4096",
@@ -60,7 +64,8 @@
     "DATABASE_URL": "jdbc:postgresql://host.docker.internal:5432/open_data_jungle",
     "JWT_ISSUER_URI":"http://host.docker.internal:8090/realms/master",
     "TESTCONTAINERS_RYUK_DISABLED": "true",
-    "TESTCONTAINERS_HOST_OVERRIDE": "host.docker.internal"
+    "TESTCONTAINERS_HOST_OVERRIDE": "host.docker.internal",
+    "OPEN_DATA_JUNGLE_REFERENCE_DATA_API_BASE_URL": "http://host.docker.internal:8083"
   },
   "workspaceMount": "source=${localWorkspaceFolder},target=/OpenDataJungle-Knowledge-Api,type=bind,consistency=delegated",
   "workspaceFolder": "/OpenDataJungle-Knowledge-Api",

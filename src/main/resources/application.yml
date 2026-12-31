@@ -87,6 +87,6 @@ server:
 
 open-data-jungle:
   reference-data-api:
-    base-url: ${OPEN_DATA_JUNGLE_REFERENCE_DATA_API_BASE_URL:http://localhost:8083/api/v1}
+    base-url: ${OPEN_DATA_JUNGLE_REFERENCE_DATA_API_BASE_URL:http://host.docker.internal:8083/api/v1}
     user-groups-by-user-id: ${OPEN_DATA_JUNGLE_REFERENCE_DATA_API_USER_GROUPS:/users/{userId}/groups}
     user-me: ${OPEN_DATA_JUNGLE_REFERENCE_DATA_API_USER_ME:/users/me}
