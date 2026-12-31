@@ -65,7 +65,7 @@
     "JWT_ISSUER_URI":"http://host.docker.internal:8090/realms/master",
     "TESTCONTAINERS_RYUK_DISABLED": "true",
     "TESTCONTAINERS_HOST_OVERRIDE": "host.docker.internal",
-    "OPEN_DATA_JUNGLE_REFERENCE_DATA_API_BASE_URL": "http://host.docker.internal:8083"
+    "OPEN_DATA_JUNGLE_REFERENCE_DATA_API_BASE_URL": "http://host.docker.internal:8083/api/v1"
   },
   "workspaceMount": "source=${localWorkspaceFolder},target=/OpenDataJungle-Knowledge-Api,type=bind,consistency=delegated",
   "workspaceFolder": "/OpenDataJungle-Knowledge-Api",
