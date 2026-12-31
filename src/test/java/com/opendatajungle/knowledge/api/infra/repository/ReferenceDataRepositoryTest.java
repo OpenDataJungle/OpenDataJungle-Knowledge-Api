@@ -222,6 +222,18 @@ class ReferenceDataRepositoryTest {
     }
 
     @Test
+    @DisplayName("getCurrentUserId : Unexpected client error is an outage")
+    void getCurrentUserId_shouldThrowReferenceDataUnavailable_whenTheServiceAnswersWithAnUnexpectedClientError() {
+        // Given: a 404 on the lookup says nothing about the caller's rights
+        when(responseSpec.body(UserResponse.class))
+                .thenThrow(HttpClientErrorException.create(HttpStatus.NOT_FOUND, "Not Found", HttpHeaders.EMPTY, null, null));
+
+        // When & Then
+        assertThatThrownBy(() -> repository.getCurrentUserId())
+                .isInstanceOf(ReferenceDataUnavailableException.class);
+    }
+
+    @Test
     @DisplayName("getCurrentUserId : Unreachable user lookup is an outage")
     void getCurrentUserId_shouldThrowReferenceDataUnavailable_whenTheServiceCannotBeReached() {
         // Given: an outage must not look like an authorization refusal
@@ -305,6 +317,19 @@ class ReferenceDataRepositoryTest {
 
         // When & Then
         assertThat(repository.getGroupWriteAccess()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("getGroupWriteAccess : Unexpected client error is an outage")
+    void getGroupWriteAccess_shouldThrowReferenceDataUnavailable_whenTheServiceAnswersWithAnUnexpectedClientError() {
+        // Given: a 404 on the lookup must not read as "no writable group"
+        stubUserLookup(UUID.randomUUID());
+        when(responseSpec.body(any(ParameterizedTypeReference.class)))
+                .thenThrow(HttpClientErrorException.create(HttpStatus.NOT_FOUND, "Not Found", HttpHeaders.EMPTY, null, null));
+
+        // When & Then
+        assertThatThrownBy(() -> repository.getGroupWriteAccess())
+                .isInstanceOf(ReferenceDataUnavailableException.class);
     }
 
     @Test

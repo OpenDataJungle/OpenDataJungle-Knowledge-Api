@@ -10,6 +10,7 @@ import com.opendatajungle.knowledge.api.infra.dto.UserResponse;
 import com.opendatajungle.knowledge.api.infra.properties.OpenDataJungleReferenceDataApiProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
@@ -58,7 +59,10 @@ public class ReferenceDataRepository {
                     .toList();
         } catch (HttpClientErrorException e) {
             log.error("Reference-data refused the group lookup for user {}: {}", userId, e.getMessage(), e);
-            return List.of();
+            if (isAccessRefused(e)) {
+                return List.of();
+            }
+            throw new ReferenceDataUnavailableException(e);
         } catch (Exception e) {
             log.error("Error while getting group write access for user {}: {}", userId, e.getMessage(), e);
             throw new ReferenceDataUnavailableException(e);
@@ -81,15 +85,23 @@ public class ReferenceDataRepository {
                     .body(UserResponse.class);
         } catch (HttpClientErrorException e) {
             log.error("Reference-data refused the current user lookup: {}", e.getMessage(), e);
-            throw new AccessDeniedException("Could not resolve the current user against the reference-data service");
+            if (isAccessRefused(e)) {
+                throw new AccessDeniedException("Access denied");
+            }
+            throw new ReferenceDataUnavailableException(e);
         } catch (Exception e) {
             log.error("Error while getting current user ID: {}", e.getMessage(), e);
             throw new ReferenceDataUnavailableException(e);
         }
 
         if (userResponse == null || userResponse.getId() == null) {
-            throw new AccessDeniedException("The reference-data service returned no identity for the current user");
+            log.error("Reference-data returned no identity for the current user");
+            throw new AccessDeniedException("Access denied");
         }
         return userResponse.getId();
+    }
+
+    private static boolean isAccessRefused(HttpClientErrorException e) {
+        return e.getStatusCode() == HttpStatus.UNAUTHORIZED || e.getStatusCode() == HttpStatus.FORBIDDEN;
     }
 }
